@@ -1,23 +1,34 @@
 package com.dhananjaysaini.musicplayerapp.fragments
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.StyleSpan
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.fragment.app.Fragment
 import com.dhananjaysaini.musicplayerapp.R
 import com.dhananjaysaini.musicplayerapp.activities.MainActivity
 import com.dhananjaysaini.musicplayerapp.activities.SkinThemeActivity
+import com.dhananjaysaini.musicplayerapp.constants.Constants
 import com.dhananjaysaini.musicplayerapp.databinding.FragmentSettingsBinding
 import com.dhananjaysaini.musicplayerapp.repository.ThemeRepository
 import com.dhananjaysaini.musicplayerapp.service.MusicService
+import com.dhananjaysaini.musicplayerapp.utils.BackgroundPlaybackPermissionHelper
 import com.dhananjaysaini.musicplayerapp.utils.EqualizerManager
 import com.dhananjaysaini.musicplayerapp.utils.LanguageBottomSheetDialog
 import com.dhananjaysaini.musicplayerapp.utils.LocaleHelper
@@ -33,6 +44,12 @@ class SettingsFragment : Fragment() {
     private var _binding: FragmentSettingsBinding? = null
     private val binding get() = _binding!!
     private var equalizerManager: EqualizerManager? = null
+
+    private val requestNotificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        syncMusicServicePreferences()
+    }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -81,23 +98,16 @@ class SettingsFragment : Fragment() {
     private fun setupProBanner() {
         binding.cardProBanner.setOnClickListener {
             AlertDialog.Builder(requireContext())
-                .setTitle("MusicAir Pro ✨")
-                .setMessage(
-                    "Upgrade to MusicAir Pro for:\n\n" +
-                            "• 10-Band Studio Equalizer & Bass Boost\n" +
-                            "• Ultra HD Ambient Glow & Visualizer\n" +
-                            "• Dynamic Palette Art Tinting\n" +
-                            "• 100% Ad-Free Experience\n" +
-                            "• Lifetime Updates & Support"
-                )
-                .setPositiveButton("Upgrade") { _, _ ->
+                .setTitle(getString(R.string.pro_dialog_title))
+                .setMessage(getString(R.string.pro_dialog_msg))
+                .setPositiveButton(getString(R.string.pro_dialog_btn_upgrade)) { _, _ ->
                     Toast.makeText(
                         requireContext(),
-                        "In-app purchases coming soon to Google Play!",
+                        getString(R.string.pro_iap_coming_soon),
                         Toast.LENGTH_LONG
                     ).show()
                 }
-                .setNegativeButton("Maybe Later", null)
+                .setNegativeButton(getString(R.string.pro_dialog_btn_later), null)
                 .show()
         }
     }
@@ -184,6 +194,7 @@ class SettingsFragment : Fragment() {
         binding.switchSimultaneous.isChecked = simultaneous
         binding.switchSimultaneous.setOnCheckedChangeListener { _, isChecked ->
             sharedPref.edit().putBoolean("simultaneous_playback", isChecked).apply()
+            syncMusicServicePlaybackPreferences()
             val msg = if (isChecked) getString(R.string.toast_simultaneous_enabled) else getString(R.string.toast_simultaneous_disabled)
             Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show()
         }
@@ -193,6 +204,7 @@ class SettingsFragment : Fragment() {
         binding.switchCrossfade.isChecked = crossfade
         binding.switchCrossfade.setOnCheckedChangeListener { _, isChecked ->
             sharedPref.edit().putBoolean("crossfade_playback", isChecked).apply()
+            syncMusicServicePlaybackPreferences()
             val msg = if (isChecked) getString(R.string.toast_crossfade_enabled) else getString(R.string.toast_crossfade_disabled)
             Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show()
         }
@@ -211,6 +223,7 @@ class SettingsFragment : Fragment() {
         binding.switchPauseDetach.isChecked = pauseOnDetach
         binding.switchPauseDetach.setOnCheckedChangeListener { _, isChecked ->
             sharedPref.edit().putBoolean("pause_on_detach", isChecked).apply()
+            syncMusicServicePlaybackPreferences()
             val msg = if (isChecked) getString(R.string.toast_pause_detach_enabled) else getString(R.string.toast_pause_detach_disabled)
             Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show()
         }
@@ -236,6 +249,7 @@ class SettingsFragment : Fragment() {
         binding.switchLockScreen.isChecked = lockScreen
         binding.switchLockScreen.setOnCheckedChangeListener { _, isChecked ->
             sharedPref.edit().putBoolean("lock_screen_playing", isChecked).apply()
+            syncMusicServicePreferences()
             val msg = if (isChecked) getString(R.string.toast_lock_screen_enabled) else getString(R.string.toast_lock_screen_disabled)
             Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show()
         }
@@ -247,6 +261,14 @@ class SettingsFragment : Fragment() {
             sharedPref.edit().putBoolean("notifications_enabled", isChecked).apply()
             val msg = if (isChecked) getString(R.string.toast_notifications_enabled) else getString(R.string.toast_notifications_disabled)
             Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show()
+
+            if (isChecked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !BackgroundPlaybackPermissionHelper.isPermissionGranted(requireContext())
+            ) {
+                requestNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                syncMusicServicePreferences()
+            }
         }
 
         // 4. Language
@@ -307,16 +329,21 @@ class SettingsFragment : Fragment() {
         binding.tvVersionTag.text = "v$appVersion"
 
         binding.btnSettingAbout.setOnClickListener {
-            AlertDialog.Builder(requireContext())
-                .setTitle("About MusicAir")
-                .setMessage(
-                    "MusicAir Audio Player\n" +
-                            "Version: 4.5.0.190 (Build $appVersion)\n\n" +
-                            "Experience high-fidelity local music playback with dynamic visuals, fluid animations, studio equalizers, and custom themes.\n\n" +
-                            "Crafted with ❤️ for music lovers."
-                )
-                .setPositiveButton("OK", null)
-                .show()
+            val aboutMessage = buildBoldPointsMessage(
+                intro = null,
+                points = listOf(
+                    getString(R.string.about_app_heading) to "",
+                    getString(R.string.about_version_label) to " 4.5.0.190 (Build $appVersion)"
+                ),
+                separator = "",
+                betweenItems = "\n",
+                footer = "\n\n" + getString(R.string.about_footer_text)
+            )
+            showWhiteAboutDialog(
+                title = getString(R.string.about_dialog_title),
+                message = aboutMessage,
+                positiveText = getString(R.string.btn_ok)
+            )
         }
     }
 
@@ -368,20 +395,19 @@ class SettingsFragment : Fragment() {
 
 
     private fun showFaqDialog() {
-        AlertDialog.Builder(requireContext())
-            .setTitle("Frequently Asked Questions ❓")
-            .setMessage(
-                "1. How to scan new music?\n" +
-                        "Go to Library and pull down to refresh, or tap 'Scan music' to re-index all audio files.\n\n" +
-                        "2. How does 10-Band EQ work?\n" +
-                        "Open the Equalizer from the Settings or Navigation Drawer while playing audio to customize frequency curves and bass boost.\n\n" +
-                        "3. What is Gapless playback?\n" +
-                        "It eliminates the silence between consecutive audio tracks, ideal for live albums and classical movements.\n\n" +
-                        "4. How to set custom ringtones?\n" +
-                        "Open 'Free Ringtones' from the side drawer to preview, generate, and set tones directly."
-            )
-            .setPositiveButton("Got It", null)
-            .show()
+        val faqItems = listOf(
+            getString(R.string.faq_q1) to getString(R.string.faq_a1),
+            getString(R.string.faq_q2) to getString(R.string.faq_a2),
+            getString(R.string.faq_q3) to getString(R.string.faq_a3),
+            getString(R.string.faq_q4) to getString(R.string.faq_a4),
+            getString(R.string.faq_q5) to getString(R.string.faq_a5)
+        )
+
+        showWhiteAboutDialog(
+            title = getString(R.string.faq_dialog_title),
+            message = buildBoldPointsMessage(intro = null, points = faqItems, separator = "\n"),
+            positiveText = getString(R.string.btn_got_it)
+        )
     }
 
     private fun rateApp() {
@@ -405,63 +431,112 @@ class SettingsFragment : Fragment() {
 
     private fun showManageSubscriptionDialog() {
         AlertDialog.Builder(requireContext())
-            .setTitle("Manage Subscription 🛡️")
-            .setMessage(
-                "You are currently using MusicAir Free Edition.\n\n" +
-                        "With MusicAir Pro, you get:\n" +
-                        "• Ad-free experience\n" +
-                        "• 10-band studio equalizer\n" +
-                        "• Dynamic Neon themes\n" +
-                        "• Priority customer support\n\n" +
-                        "Subscriptions are managed securely through your Google Play account."
-            )
-            .setPositiveButton("Upgrade to Pro") { _, _ ->
+            .setTitle(getString(R.string.sub_dialog_title))
+            .setMessage(getString(R.string.sub_dialog_msg))
+            .setPositiveButton(getString(R.string.sub_dialog_btn_upgrade)) { _, _ ->
                 Toast.makeText(
                     requireContext(),
-                    "Google Play In-App Purchase integration active!",
+                    getString(R.string.sub_iap_active_toast),
                     Toast.LENGTH_SHORT
                 ).show()
             }
-            .setNegativeButton("Close", null)
+            .setNegativeButton(getString(R.string.close), null)
             .show()
     }
 
     private fun showPrivacyPolicyDialog() {
-        AlertDialog.Builder(requireContext())
-            .setTitle("Privacy Policy 🔒")
-            .setMessage(
-                "Music Player respects your privacy:\n\n" +
-                        "1. Local Storage Only: We only access your device's audio files to organize and play your music.\n\n" +
-                        "2. Voice & Microphone (RECORD_AUDIO): The Voice Recorder feature accesses your microphone solely upon your explicit request. Audio recordings are stored strictly locally on your device and are never uploaded, collected, or shared with any third party.\n\n" +
-                        "3. Modify System Settings (WRITE_SETTINGS): System settings permission is requested solely when you explicitly choose to set a song or tone as your phone ringtone, notification, or alarm.\n\n" +
-                        "4. Zero Tracking / Telemetry: We do not collect, sell, or transmit your personal listening history, audio files, or metadata.\n\n" +
-                        "5. Foreground Service: Foreground service is used strictly for continuous music playback with standard media controls and notifications."
-            )
-            .setPositiveButton("I Understand", null)
-            .show()
+        val points = listOf(
+            getString(R.string.privacy_p1_title) to (" " + getString(R.string.privacy_p1_body)),
+            getString(R.string.privacy_p2_title) to (" " + getString(R.string.privacy_p2_body)),
+            getString(R.string.privacy_p3_title) to (" " + getString(R.string.privacy_p3_body)),
+            getString(R.string.privacy_p4_title) to (" " + getString(R.string.privacy_p4_body)),
+            getString(R.string.privacy_p5_title) to (" " + getString(R.string.privacy_p5_body))
+        )
+        showWhiteAboutDialog(
+            title = getString(R.string.privacy_dialog_title),
+            message = buildBoldPointsMessage(
+                intro = getString(R.string.privacy_dialog_intro),
+                points = points,
+                separator = ""
+            ),
+            positiveText = getString(R.string.btn_understand)
+        )
     }
 
     private fun showTermsOfUseDialog() {
-        AlertDialog.Builder(requireContext())
-            .setTitle("Terms of Use 📄")
-            .setMessage(
-                "Welcome to MusicAir!\n\n" +
-                        "• License: MusicAir grants you a personal, non-exclusive license to play local audio files on your device.\n\n" +
-                        "• Copyright: You are responsible for ensuring you have the legal right to play and use all media stored on your device.\n\n" +
-                        "• Warranty: The app is provided 'as is' without warranties of any kind. We strive for regular updates and high fidelity."
+        val points = listOf(
+            getString(R.string.terms_p1_title) to (" " + getString(R.string.terms_p1_body)),
+            getString(R.string.terms_p2_title) to (" " + getString(R.string.terms_p2_body)),
+            getString(R.string.terms_p3_title) to (" " + getString(R.string.terms_p3_body))
+        )
+        showWhiteAboutDialog(
+            title = getString(R.string.terms_dialog_title),
+            message = buildBoldPointsMessage(
+                intro = getString(R.string.terms_dialog_intro),
+                points = points,
+                separator = ""
+            ),
+            positiveText = getString(R.string.btn_accept)
+        )
+    }
+
+    private fun buildBoldPointsMessage(
+        intro: String?,
+        points: List<Pair<String, String>>,
+        separator: String = "\n",
+        betweenItems: String = "\n\n",
+        footer: String? = null
+    ): CharSequence {
+        val builder = SpannableStringBuilder()
+        if (!intro.isNullOrEmpty()) {
+            builder.append(intro).append("\n\n")
+        }
+        points.forEachIndexed { index, (lead, body) ->
+            val start = builder.length
+            builder.append(lead)
+            builder.setSpan(
+                StyleSpan(Typeface.BOLD),
+                start,
+                builder.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
             )
-            .setPositiveButton("Accept", null)
-            .show()
+            if (body.isNotEmpty()) {
+                builder.append(separator).append(body)
+            }
+            if (index < points.lastIndex) {
+                builder.append(betweenItems)
+            }
+        }
+        if (!footer.isNullOrEmpty()) {
+            builder.append(footer)
+        }
+        return builder
+    }
+
+    private fun showWhiteAboutDialog(title: String, message: CharSequence, positiveText: String) {
+        val dialogView = layoutInflater.inflate(R.layout.dialog_about_white, null)
+        dialogView.findViewById<TextView>(R.id.tvDialogTitle).text = title
+        dialogView.findViewById<TextView>(R.id.tvDialogMessage).text = message
+        val btnPositive = dialogView.findViewById<TextView>(R.id.btnDialogPositive)
+        btnPositive.text = positiveText
+
+        val dialog = AlertDialog.Builder(requireContext())
+            .setView(dialogView)
+            .create()
+
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        btnPositive.setOnClickListener { dialog.dismiss() }
+        dialog.show()
     }
 
     private fun sendFeedback(context: Context) {
         val intent = Intent(Intent.ACTION_SENDTO).apply {
             data = Uri.parse("mailto:")
             putExtra(Intent.EXTRA_EMAIL, arrayOf("support@musicplayer.com"))
-            putExtra(Intent.EXTRA_SUBJECT, "Feedback - MusicAir App")
+            putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.feedback_email_subject))
             putExtra(
                 Intent.EXTRA_TEXT,
-                "Write your feedback here...\n\n" +
+                context.getString(R.string.feedback_body_prefix) + "\n\n" +
                         "---- Device Info ----\n" +
                         "Device: ${Build.MANUFACTURER} ${Build.MODEL}\n" +
                         "Android Version: ${Build.VERSION.RELEASE}\n" +
@@ -470,9 +545,9 @@ class SettingsFragment : Fragment() {
         }
 
         try {
-            context.startActivity(Intent.createChooser(intent, "Send Feedback"))
+            context.startActivity(Intent.createChooser(intent, context.getString(R.string.send_feedback_title)))
         } catch (_: Exception) {
-            Toast.makeText(context, "No email app found!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.toast_no_email_app), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -482,6 +557,28 @@ class SettingsFragment : Fragment() {
             versionInfo.versionName ?: "1.0.0"
         } catch (_: Exception) {
             "1.0.0"
+        }
+    }
+
+    private fun syncMusicServicePreferences() {
+        sendMusicServiceSyncAction(Constants.ACTION_REFRESH_NOTIFICATION)
+    }
+
+    private fun syncMusicServicePlaybackPreferences() {
+        sendMusicServiceSyncAction(Constants.ACTION_REFRESH_PLAYBACK_PREFS)
+    }
+
+    private fun sendMusicServiceSyncAction(actionName: String) {
+        val ctx = context ?: return
+        if (MusicService.song != null || MusicService.mediaPlayer != null) {
+            try {
+                ctx.startService(
+                    Intent(ctx, MusicService::class.java).apply {
+                        action = actionName
+                    }
+                )
+            } catch (_: Exception) {
+            }
         }
     }
 

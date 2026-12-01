@@ -450,6 +450,7 @@ class VoiceRecorderFragment : Fragment() {
                     adapter.setPlaybackState(path, pos, dur, false)
                     handler.removeCallbacks(playbackProgressRunnable)
                 } else {
+                    context?.let { MusicService.pauseIfSimultaneousDisabled(it) }
                     player.start()
                     val pos = player.currentPosition
                     val dur = player.duration
@@ -470,6 +471,7 @@ class VoiceRecorderFragment : Fragment() {
         val ctx = context ?: return
         val path = item.file.absolutePath
         currentlyPlayingFilePath = path
+        MusicService.pauseIfSimultaneousDisabled(ctx)
 
         try {
             playbackMediaPlayer = MediaPlayer().apply {

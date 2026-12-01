@@ -144,6 +144,7 @@ class FreeRingtonesActivity : AppCompatActivity() {
                     binding.btnBottomPlayPause.setImageResource(R.drawable.ic_widget_play)
                     adapter.setPlaybackState(currentPlayingPosition, false)
                 } else {
+                    MusicService.pauseIfSimultaneousDisabled(this)
                     player.start()
                     binding.btnBottomPlayPause.setImageResource(R.drawable.ic_widget_pause)
                     adapter.setPlaybackState(currentPlayingPosition, true)
@@ -293,6 +294,7 @@ class FreeRingtonesActivity : AppCompatActivity() {
                 adapter.setPlaybackState(position, false)
                 binding.btnBottomPlayPause.setImageResource(R.drawable.ic_widget_play)
             } else {
+                MusicService.pauseIfSimultaneousDisabled(this)
                 previewMediaPlayer?.start()
                 adapter.setPlaybackState(position, true)
                 binding.btnBottomPlayPause.setImageResource(R.drawable.ic_widget_pause)
@@ -303,6 +305,7 @@ class FreeRingtonesActivity : AppCompatActivity() {
         stopPreview()
         currentPlayingPosition = position
         currentPlayingItem = item
+        MusicService.pauseIfSimultaneousDisabled(this)
 
         try {
             previewMediaPlayer = MediaPlayer().apply {

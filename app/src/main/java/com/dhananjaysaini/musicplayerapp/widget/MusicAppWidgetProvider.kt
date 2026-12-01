@@ -78,6 +78,7 @@ open class MusicAppWidgetProvider : AppWidgetProvider() {
 
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                serviceIntent.putExtra("startedAsForeground", true)
                 ContextCompat.startForegroundService(context, serviceIntent)
             } else {
                 context.startService(serviceIntent)

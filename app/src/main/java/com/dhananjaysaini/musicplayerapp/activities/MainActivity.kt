@@ -74,6 +74,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var toolbar: Toolbar
     private val mainViewModel: MainViewModel by viewModels()
 
+    private var topInset: Int = 0
     private var pendingPlayList: ArrayList<Music>? = null
     private var pendingPlayPosition: Int = 0
     private var pendingOpenPlayer: Boolean = true
@@ -162,8 +163,10 @@ class MainActivity : AppCompatActivity() {
             val systemBars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
-            binding.appBarLayout.updatePadding(top = systemBars.top)
+            topInset = systemBars.top
+            binding.appBarLayout.updatePadding(top = topInset)
             binding.bottomNavigation.updatePadding(bottom = systemBars.bottom)
+            updateTopBarForTab(binding.bottomNavigation.selectedItemId == R.id.nav_settings)
             insets
         }
 
@@ -229,18 +232,22 @@ class MainActivity : AppCompatActivity() {
         binding.bottomNavigation.setOnItemSelectedListener { item ->
             when (item.itemId) {
                 R.id.nav_home -> {
+                    updateTopBarForTab(false)
                     binding.viewPager.setCurrentItem(0, false)
                     true
                 }
                 R.id.nav_favourite -> {
+                    updateTopBarForTab(false)
                     binding.viewPager.setCurrentItem(1, false)
                     true
                 }
                 R.id.nav_recorder -> {
+                    updateTopBarForTab(false)
                     binding.viewPager.setCurrentItem(2, false)
                     true
                 }
                 R.id.nav_settings -> {
+                    updateTopBarForTab(true)
                     binding.viewPager.setCurrentItem(3, false)
                     true
                 }
@@ -249,6 +256,18 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.bottomNavigation.selectedItemId = R.id.nav_home
+    }
+
+    private fun updateTopBarForTab(isSettings: Boolean) {
+        if (isSettings) {
+            binding.appBarLayout.visibility = View.GONE
+            binding.viewPager.updatePadding(top = topInset)
+            binding.drawerBtn.setDrawerLockMode(androidx.drawerlayout.widget.DrawerLayout.LOCK_MODE_LOCKED_CLOSED)
+        } else {
+            binding.appBarLayout.visibility = View.VISIBLE
+            binding.viewPager.updatePadding(top = 0)
+            binding.drawerBtn.setDrawerLockMode(androidx.drawerlayout.widget.DrawerLayout.LOCK_MODE_UNLOCKED)
+        }
     }
 
     // -------------------- ViewModel --------------------

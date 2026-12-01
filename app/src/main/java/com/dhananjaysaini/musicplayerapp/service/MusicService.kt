@@ -5,6 +5,11 @@ import android.app.*
 import android.content.*
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
@@ -51,10 +56,18 @@ import com.dhananjaysaini.musicplayerapp.utils.NotificationWaveformHelper
 import com.dhananjaysaini.musicplayerapp.utils.VolumeBoosterManager
 import com.dhananjaysaini.musicplayerapp.widget.MusicAppWidgetProvider
 import java.io.IOException
+import kotlin.math.cos
+import kotlin.math.sin
 
 class MusicService : Service() {
 
     companion object {
+        private const val AUTO_CROSSFADE_DURATION_MS = 4000L
+        private const val MANUAL_CROSSFADE_DURATION_MS = 1800L
+        private const val CROSSFADE_TICK_MS = 40L
+        private const val MIN_AUTO_CROSSFADE_TRACK_MS = 9000L
+        private const val DUCK_VOLUME = 0.25f
+
         var mediaPlayer: MediaPlayer? = null
         var playlist: ArrayList<Music> = arrayListOf()
         var position: Int = 0
@@ -63,6 +76,24 @@ class MusicService : Service() {
         var song: Music? = null
         val currentSongLiveData = MutableLiveData<Music?>()
         val isPlayingLiveData = MutableLiveData<Boolean>()
+
+        /**
+         * Pauses background music service when simultaneous playback is disabled so
+         * in-app audio previews/recordings obey the same audio-focus preference as external apps.
+         */
+        fun pauseIfSimultaneousDisabled(context: Context) {
+            val simultaneous = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+                .getBoolean("simultaneous_playback", false)
+            if (!simultaneous && mediaPlayer?.isPlaying == true) {
+                try {
+                    context.startService(
+                        Intent(context, MusicService::class.java).apply {
+                            action = Constants.ACTION_PAUSE
+                        }
+                    )
+                } catch (_: Exception) {}
+            }
+        }
 
         /**
          * Inserts one or more songs right after the currently playing song without
@@ -138,6 +169,17 @@ class MusicService : Service() {
 
     private lateinit var receiver: BroadcastReceiver
     private var noisyReceiver: BroadcastReceiver? = null
+    private var screenStateReceiver: BroadcastReceiver? = null
+    private var audioManager: AudioManager? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private var audioDeviceCallback: AudioDeviceCallback? = null
+    private var hasAudioFocus = false
+    private var resumeOnAudioFocusGain = false
+    private var isDucked = false
+    private var outgoingMediaPlayer: MediaPlayer? = null
+    private var crossfadeRunnable: Runnable? = null
+    private var isCrossfading = false
+    private var autoCrossfadeTriggeredTrackKey: String? = null
     private var isServiceStarted = false
     private var lastNotifProgressUpdateTime = 0L
     private var mediaSession: MediaSessionCompat? = null
@@ -150,27 +192,48 @@ class MusicService : Service() {
     private val uiHandler = Handler(Looper.getMainLooper())
 
     private val progressRunnable = object : Runnable {
+        @RequiresApi(Build.VERSION_CODES.P)
         override fun run() {
+            var currentPosition = 0
+            var duration = 0
+            var isPlaying = false
+            val activeSong = song ?: playlist.getOrNull(position)
+
             try {
-                val currentPosition = mediaPlayer?.currentPosition ?: 0
-                val duration = mediaPlayer?.duration ?: 0
+                val mp = mediaPlayer
+                currentPosition = mp?.currentPosition ?: 0
+                duration = mp?.duration ?: 0
+                isPlaying = mp?.isPlaying == true
 
                 // Broadcast current position regularly
-                val activeSong = song ?: playlist.getOrNull(position)
                 sendBroadcast(Intent("UPDATE_UI").apply {
                     setPackage(packageName)
                     putExtra("Index", position)
-                    putExtra("isPlaying", mediaPlayer?.isPlaying == true)
+                    putExtra("isPlaying", isPlaying)
                     putExtra("currentMs", currentPosition)
                     putExtra("durationMs", duration)
                     putExtra("title", activeSong?.title)
                     putExtra("artist", activeSong?.artist)
                     putExtra("artUri", activeSong?.artUri)
                 })
-            } catch (e: Exception) { /* ignore*/
+            } catch (_: Exception) { /* ignore*/ }
+
+            if (isPlaying && isCrossfadeEnabled() && !isCrossfading &&
+                playlist.size > 1 && !isRepeatEnabled() && duration >= MIN_AUTO_CROSSFADE_TRACK_MS
+            ) {
+                val remaining = (duration - currentPosition).toLong()
+                val trackKey = "$position:${activeSong?.id}"
+                if (remaining in 1..AUTO_CROSSFADE_DURATION_MS && autoCrossfadeTriggeredTrackKey != trackKey) {
+                    autoCrossfadeTriggeredTrackKey = trackKey
+                    position = (position + 1) % playlist.size
+                    val fadeMs = remaining.coerceIn(800L, AUTO_CROSSFADE_DURATION_MS)
+                    playAt(position, startForegroundNow = false, crossfadeDurationMs = fadeMs)
+                    return
+                }
             }
+
             // schedule next update only if still playing
-            if (mediaPlayer?.isPlaying == true) {
+            if (isPlaying) {
                 uiHandler.postDelayed(this, 500) // update every 500ms
             }
         }
@@ -190,17 +253,19 @@ class MusicService : Service() {
         super.onCreate()
 
         musicService = this
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         FavouriteManager.init(applicationContext)
 
         createNotificationChannel()
         initMediaSession()
         registerReceiver()
         registerNoisyReceiver()
+        registerAudioDeviceCallback()
+        registerScreenStateReceiver()
 
         if (mediaPlayer == null) mediaPlayer = MediaPlayer()
+        mediaPlayer?.setAudioAttributes(buildMusicAudioAttributes())
         mediaPlayer?.setOnCompletionListener { handleCompletion() }
-
-        mediaPlayer?.setAudioStreamType(android.media.AudioManager.STREAM_MUSIC)
 
     }
 
@@ -329,24 +394,20 @@ class MusicService : Service() {
             song = playlist[position]
         }
 
+        val startedAsForeground = intent?.getBooleanExtra("startedAsForeground", false) == true
+        if (startedAsForeground && !isNotificationsEnabled() && !isServiceStarted) {
+            createNotificationChannel()
+            startForegroundServiceCompat(buildNotification(mediaPlayer?.isPlaying == true))
+            isServiceStarted = true
+            hidePlaybackNotification()
+        }
 
         when (intent?.action) {
             Constants.ACTION_TOGGLE_PLAY -> {
-                if (mediaPlayer?.isPlaying == true) {
-                    mediaPlayer?.pause()
-                    notifyUIAndUpdateNotification()
+                if (isPlaybackActive()) {
+                    pausePlayback(abandonFocus = true)
                 } else {
-                    if (mediaPlayer == null || song == null || song?.path.isNullOrEmpty()) {
-                        playAt(position, startForegroundNow = false)
-                    } else {
-                        try {
-                            mediaPlayer?.start()
-                            sendBroadcast(Intent("SHOW_MINI_PLAYER").setPackage(packageName))
-                            notifyUIAndUpdateNotification()
-                        } catch (e: Exception) {
-                            playAt(position, startForegroundNow = false)
-                        }
-                    }
+                    resumeOrStartPlayback(startForegroundNow = false)
                 }
             }
         }
@@ -361,34 +422,17 @@ class MusicService : Service() {
                     ?: playlist // fallback
                 val pos = intent.getIntExtra("songPosition", 0)
                 if (list.isNotEmpty()) {
+                    val fadeMs = if (isCrossfadeEnabled() && isPlayerPlayingSafely(mediaPlayer)) MANUAL_CROSSFADE_DURATION_MS else 0L
                     playlist = list
                     position = pos.coerceIn(0, playlist.lastIndex)
-                    playAt(position, startForegroundNow = true)
-                    // sendBroadcast(Intent("REQUEST_UI_UPDATE"))
-
+                    playAt(position, startForegroundNow = true, crossfadeDurationMs = fadeMs)
                 } else {
                     Log.d("MusicService", "Received empty playlist in ACTION_PLAY_NEW_LIST")
                 }
             }
 
             Constants.ACTION_PLAY -> {
-
-                if (mediaPlayer == null) {
-
-                    playAt(position, false)   // fresh start
-                }
-                else if (mediaPlayer?.isPlaying != true) {
-                    mediaPlayer?.start()
-
-                    sendBroadcast(Intent("SHOW_MINI_PLAYER").setPackage(packageName))
-                    startProgressUpdates()
-                    notifyUIAndUpdateNotification()
-
-                    val currentSong = playlist.getOrNull(position)
-                    if (currentSong != null) {
-                        updatePlayHistory(currentSong)
-                    }
-                }
+                resumeOrStartPlayback(startForegroundNow = false, recordHistoryOnResume = true)
             }
 
             Constants.ACTION_PLAY_BOTTOM_SHEET -> {
@@ -409,38 +453,32 @@ class MusicService : Service() {
                         playlist.add(clickedSong)
                         position = 0
                     }
+                } else {
+                    position = intent.getIntExtra(Constants.EXTRA_INDEX, position)
+                        .coerceIn(0, (playlist.lastIndex).coerceAtLeast(0))
                 }
 
-                // 🔥 ALWAYS playAt (no resume logic here)
-                playAt(position, false)
+                val fadeMs = if (isCrossfadeEnabled() && isPlayerPlayingSafely(mediaPlayer)) MANUAL_CROSSFADE_DURATION_MS else 0L
+                playAt(position, startForegroundNow = false, crossfadeDurationMs = fadeMs)
             }
 
             Constants.ACTION_PAUSE -> {
-
-                if (mediaPlayer?.isPlaying == true) {
-                    mediaPlayer?.pause()
-
-                    broadcastUiUpdateAll()
-                    updateNotification(false)
-
-                    stopProgressUpdates()
-                    notifyUIAndUpdateNotification()
-                }
+                pausePlayback(abandonFocus = true)
             }
 
             Constants.ACTION_NEXT -> {
-
                 if (playlist.isNotEmpty()) {
+                    val fadeMs = if (isCrossfadeEnabled() && isPlayerPlayingSafely(mediaPlayer)) MANUAL_CROSSFADE_DURATION_MS else 0L
                     position = (position + 1) % playlist.size
-                    playAt(position, startForegroundNow = false)
+                    playAt(position, startForegroundNow = false, crossfadeDurationMs = fadeMs)
                 }
             }
 
             Constants.ACTION_PREVIOUS -> {
-
                 if (playlist.isNotEmpty()) {
+                    val fadeMs = if (isCrossfadeEnabled() && isPlayerPlayingSafely(mediaPlayer)) MANUAL_CROSSFADE_DURATION_MS else 0L
                     position = if (position == 0) playlist.lastIndex else position - 1
-                    playAt(position, startForegroundNow = false)
+                    playAt(position, startForegroundNow = false, crossfadeDurationMs = fadeMs)
                 }
             }
 
@@ -448,8 +486,9 @@ class MusicService : Service() {
             Constants.ACTION_PLAY_AT -> {
                 val target = intent.getIntExtra("songPosition", position)
                 if (playlist.isNotEmpty()) {
+                    val fadeMs = if (isCrossfadeEnabled() && isPlayerPlayingSafely(mediaPlayer)) MANUAL_CROSSFADE_DURATION_MS else 0L
                     position = target.coerceIn(0, playlist.lastIndex)
-                    playAt(position, startForegroundNow = false)
+                    playAt(position, startForegroundNow = false, crossfadeDurationMs = fadeMs)
                 }
             }
 
@@ -478,6 +517,9 @@ class MusicService : Service() {
             }
 
             Constants.ACTION_CLOSE_NOTIFICATION -> {
+                finishCrossfadeImmediately()
+                resumeOnAudioFocusGain = false
+                abandonMusicAudioFocus()
                 try {
                     if (mediaPlayer?.isPlaying == true) {
                         mediaPlayer?.stop()
@@ -507,20 +549,29 @@ class MusicService : Service() {
                 stopSelf()
             }
 
-            // Optional: refresh notification state externally
+            // Refresh notification / lock screen visibility state externally
             Constants.ACTION_REFRESH_NOTIFICATION -> {
-                buildNotification(mediaPlayer?.isPlaying == true)
+                val playing = mediaPlayer?.isPlaying == true
+                if (isNotificationsEnabled() && song != null) {
+                    val notif = buildNotification(playing)
+                    if (playing && !isServiceStarted) {
+                        startForegroundServiceCompat(notif)
+                        isServiceStarted = true
+                    } else {
+                        updateNotification(playing)
+                    }
+                } else {
+                    syncMediaSessionOnly(playing)
+                    hidePlaybackNotification()
+                }
+            }
+
+            Constants.ACTION_REFRESH_PLAYBACK_PREFS -> {
+                syncPlaybackPreferencesWithService()
             }
 
             Constants.ACTION_FAVORITE -> {
                 toggleFavoriteCurrentSong()
-            }
-
-            Constants.ACTION_PLAY_BOTTOM_SHEET -> {
-
-                val index = intent.getIntExtra(Constants.EXTRA_INDEX, position)
-
-                playAt(index, true)
             }
 
             Constants.ACTION_PLAY_NEXT -> {
@@ -555,6 +606,9 @@ class MusicService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        finishCrossfadeImmediately()
+        resumeOnAudioFocusGain = false
+        abandonMusicAudioFocus()
         try {
             mediaSession?.isActive = false
             mediaSession?.release()
@@ -574,6 +628,16 @@ class MusicService : Service() {
             noisyReceiver = null
         } catch (_: Exception) { /* ignore */
         }
+        try {
+            audioDeviceCallback?.let { audioManager?.unregisterAudioDeviceCallback(it) }
+            audioDeviceCallback = null
+        } catch (_: Exception) { /* ignore */
+        }
+        try {
+            screenStateReceiver?.let { unregisterReceiver(it) }
+            screenStateReceiver = null
+        } catch (_: Exception) { /* ignore */
+        }
         EqualizerManager.releaseShared()
         VolumeBoosterManager.release()
         mediaPlayer?.release()
@@ -586,6 +650,9 @@ class MusicService : Service() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
+        finishCrossfadeImmediately()
+        resumeOnAudioFocusGain = false
+        abandonMusicAudioFocus()
         try {
             if (mediaPlayer?.isPlaying == true) {
                 mediaPlayer?.stop()
@@ -643,71 +710,104 @@ class MusicService : Service() {
     }
 
     @RequiresApi(Build.VERSION_CODES.P)
-    fun playAt(index: Int, startForegroundNow: Boolean) {
+    fun playAt(index: Int, startForegroundNow: Boolean, crossfadeDurationMs: Long = 0L) {
         if (playlist.isEmpty()) return
         position = index.coerceIn(0, playlist.lastIndex)
         val track = playlist[position]
         song = track
+        autoCrossfadeTriggeredTrackKey = null
 
         currentSongLiveData.postValue(track)
-        isPlayingLiveData.postValue(true)
 
-        if (!isServiceStarted) {
-            startForegroundServiceCompat(buildNotification(true))
-            isServiceStarted = true
-        } else {
-            updateNotification(true)
+        val focusGranted = ensureAudioFocusForPlayback()
+        if (!focusGranted) {
+            resumeOnAudioFocusGain = true
         }
+
+        val previousPlayer = mediaPlayer
+        val shouldCrossfade = focusGranted &&
+                crossfadeDurationMs > 0L &&
+                isCrossfadeEnabled() &&
+                isPlayerPlayingSafely(previousPlayer)
+
+        syncPlaybackNotificationState(isPlaying = focusGranted)
 
         try {
-            val mp = mediaPlayer ?: MediaPlayer().also {
-                mediaPlayer = it
-            }
+            if (shouldCrossfade && previousPlayer != null) {
+                cleanupOutgoingPlayer()
+                try {
+                    previousPlayer.setOnCompletionListener(null)
+                } catch (_: Exception) {}
+                outgoingMediaPlayer = previousPlayer
 
-            mp.setOnCompletionListener(null)   // ⭐ FIX
-            mp.reset()
-            mp.setDataSource(applicationContext, Uri.parse(track.path))
-            mp.prepare()
-            mp.setOnCompletionListener { handleCompletion() }
-            mp.start()
-            VolumeBoosterManager.init(this)
-            VolumeBoosterManager.attachSession(mp.audioSessionId)
+                val incomingPlayer = MediaPlayer().apply {
+                    setAudioAttributes(buildMusicAudioAttributes())
+                    setDataSource(applicationContext, Uri.parse(track.path))
+                    prepare()
+                    setOnCompletionListener { handleCompletion() }
+                    isLooping = false
+                    setVolume(0f, 0f)
+                }
+                mediaPlayer = incomingPlayer
+                incomingPlayer.start()
 
-            // repeat flag comes from PlayerActivity prefs (optional safeguard)
-            val isRepeat = getSharedPreferences("settings", MODE_PRIVATE)
-                .getBoolean("isRepeat", false)
-            mp.isLooping = isRepeat
-            mp.start()
+                VolumeBoosterManager.init(this)
+                VolumeBoosterManager.attachSession(incomingPlayer.audioSessionId)
+                EqualizerManager.reattachIfInitialized(incomingPlayer.audioSessionId)
 
-            sendBroadcast(Intent("SHOW_MINI_PLAYER").setPackage(packageName))
-
-            if (!isServiceStarted) {
-                startForegroundServiceCompat(buildNotification(true))
-                isServiceStarted = true
+                startCrossfadeTransition(previousPlayer, incomingPlayer, crossfadeDurationMs)
             } else {
-                updateNotification(true)
+                finishCrossfadeImmediately()
+                val mp = mediaPlayer ?: MediaPlayer().also {
+                    mediaPlayer = it
+                }
+
+                mp.setOnCompletionListener(null)   // ⭐ FIX
+                mp.reset()
+                mp.setAudioAttributes(buildMusicAudioAttributes())
+                mp.setDataSource(applicationContext, Uri.parse(track.path))
+                mp.prepare()
+                mp.setOnCompletionListener { handleCompletion() }
+                mp.isLooping = false
+                val vol = getOutputVolumeScale()
+                mp.setVolume(vol, vol)
+
+                if (focusGranted) {
+                    mp.start()
+                }
+
+                VolumeBoosterManager.init(this)
+                VolumeBoosterManager.attachSession(mp.audioSessionId)
+                EqualizerManager.reattachIfInitialized(mp.audioSessionId)
             }
 
+            isPlayingLiveData.postValue(focusGranted)
+            sendBroadcast(Intent("SHOW_MINI_PLAYER").setPackage(packageName))
+            syncPlaybackNotificationState(isPlaying = focusGranted)
             broadcastUiUpdateAll()
-            startProgressUpdates()
 
+            if (focusGranted) {
+                startProgressUpdates()
+                updatePlayHistory(track)
+            } else {
+                stopProgressUpdates()
+            }
         } catch (e: Exception) {
             Log.e("MusicService", "playAt error: ${e.message}", e)
+            isPlayingLiveData.postValue(isPlayerPlayingSafely(mediaPlayer))
             broadcastUiUpdateAll()
         }
-        updatePlayHistory(playlist[position])
     }
 
     @RequiresApi(Build.VERSION_CODES.P)
     private fun handleCompletion() {
         // honor repeat-one
-        val isRepeat = getSharedPreferences("settings", MODE_PRIVATE)
-            .getBoolean("isRepeat", false)
-
-        if (isRepeat) {
+        if (isRepeatEnabled()) {
+            autoCrossfadeTriggeredTrackKey = null
             mediaPlayer?.seekTo(0)
             mediaPlayer?.start()
             sendBroadcast(Intent("SHOW_MINI_PLAYER").setPackage(packageName))
+            startProgressUpdates()
             notifyUIAndUpdateNotification()
             return
         }
@@ -806,9 +906,13 @@ class MusicService : Service() {
         val artworkBitmap = getNotificationArtwork(currentSong?.artUri)
 
         // Sync with MediaSession before building notification
+        val shouldSessionBeActive = !(isDeviceLocked() && !isLockScreenPlayingEnabled())
         mediaSession?.let {
+            it.isActive = shouldSessionBeActive
             it.setSessionActivity(contentPI)
-            updateMediaSessionState(isPlaying, currentMs.toLong(), durationMs.toLong(), currentSong, artworkBitmap)
+            if (shouldSessionBeActive) {
+                updateMediaSessionState(isPlaying, currentMs.toLong(), durationMs.toLong(), currentSong, artworkBitmap)
+            }
         }
 
         val mediaStyle = androidx.media.app.NotificationCompat.MediaStyle()
@@ -816,6 +920,12 @@ class MusicService : Service() {
             .setShowActionsInCompactView(1, 2, 3) // Compact / Normal view: Previous, Play/Pause, Next
             .setShowCancelButton(true)
             .setCancelButtonIntent(closePI)
+
+        val lockVisibility = if (isLockScreenPlayingEnabled()) {
+            NotificationCompat.VISIBILITY_PUBLIC
+        } else {
+            NotificationCompat.VISIBILITY_SECRET
+        }
 
         val builder = NotificationCompat.Builder(this, Constants.CHANNEL_ID)
             .setSmallIcon(R.drawable.music_player_icon_splash_screen)
@@ -829,7 +939,7 @@ class MusicService : Service() {
             .setLargeIcon(artworkBitmap)
             .setContentIntent(contentPI)
             .setDeleteIntent(closePI)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(lockVisibility)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOnlyAlertOnce(true)
             .setOngoing(isPlaying)
@@ -912,9 +1022,394 @@ class MusicService : Service() {
     }
 
     @RequiresApi(Build.VERSION_CODES.P)
+    private fun syncPlaybackNotificationState(isPlaying: Boolean) {
+        if (isNotificationsEnabled()) {
+            if (!isServiceStarted) {
+                startForegroundServiceCompat(buildNotification(isPlaying))
+                isServiceStarted = true
+            } else {
+                updateNotification(isPlaying)
+            }
+        } else {
+            syncMediaSessionOnly(isPlaying)
+            hidePlaybackNotification()
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
     fun updateNotification(isPlaying: Boolean) {
+        if (!isNotificationsEnabled()) {
+            syncMediaSessionOnly(isPlaying)
+            hidePlaybackNotification()
+            return
+        }
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(Constants.NOTIFICATION_ID, buildNotification(isPlaying))
+    }
+
+    private fun isNotificationsEnabled(): Boolean {
+        return getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+            .getBoolean("notifications_enabled", true)
+    }
+
+    private fun isLockScreenPlayingEnabled(): Boolean {
+        return getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+            .getBoolean("lock_screen_playing", true)
+    }
+
+    private fun isSimultaneousPlaybackEnabled(): Boolean {
+        return getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+            .getBoolean("simultaneous_playback", false)
+    }
+
+    private fun isCrossfadeEnabled(): Boolean {
+        return getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+            .getBoolean("crossfade_playback", false)
+    }
+
+    private fun isPauseOnDetachEnabled(): Boolean {
+        return getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+            .getBoolean("pause_on_detach", true)
+    }
+
+    private fun isRepeatEnabled(): Boolean {
+        return getSharedPreferences("settings", MODE_PRIVATE)
+            .getBoolean("isRepeat", false)
+    }
+
+    private fun buildMusicAudioAttributes(): AudioAttributes {
+        return AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+    }
+
+    private fun isPlayerPlayingSafely(player: MediaPlayer?): Boolean {
+        return try {
+            player?.isPlaying == true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun isPlaybackActive(): Boolean {
+        return isPlayerPlayingSafely(mediaPlayer) || isCrossfading
+    }
+
+    private fun getOutputVolumeScale(): Float {
+        return if (isDucked && !isSimultaneousPlaybackEnabled()) DUCK_VOLUME else 1.0f
+    }
+
+    private fun applyVolumeToActivePlayer() {
+        val vol = getOutputVolumeScale()
+        try {
+            if (!isCrossfading) {
+                mediaPlayer?.setVolume(vol, vol)
+            }
+        } catch (_: Exception) {}
+    }
+
+    private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        uiHandler.post {
+            if (isSimultaneousPlaybackEnabled()) {
+                return@post
+            }
+            when (focusChange) {
+                AudioManager.AUDIOFOCUS_LOSS -> {
+                    resumeOnAudioFocusGain = false
+                    isDucked = false
+                    hasAudioFocus = false
+                    pausePlayback(abandonFocus = true)
+                }
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                    if (isPlaybackActive()) {
+                        resumeOnAudioFocusGain = true
+                        pausePlayback(abandonFocus = false)
+                    }
+                }
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                    isDucked = true
+                    applyVolumeToActivePlayer()
+                }
+                AudioManager.AUDIOFOCUS_GAIN -> {
+                    hasAudioFocus = true
+                    isDucked = false
+                    applyVolumeToActivePlayer()
+                    if (resumeOnAudioFocusGain && song != null) {
+                        resumeOnAudioFocusGain = false
+                        resumeOrStartPlayback(startForegroundNow = false)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun ensureAudioFocusForPlayback(): Boolean {
+        if (isSimultaneousPlaybackEnabled()) {
+            abandonMusicAudioFocus()
+            isDucked = false
+            applyVolumeToActivePlayer()
+            return true
+        }
+        if (hasAudioFocus) return true
+
+        val am = audioManager ?: (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.also {
+            audioManager = it
+        } ?: return true
+
+        val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val request = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(buildMusicAudioAttributes())
+                .setAcceptsDelayedFocusGain(true)
+                .setWillPauseWhenDucked(false)
+                .setOnAudioFocusChangeListener(audioFocusChangeListener, uiHandler)
+                .build()
+                .also { audioFocusRequest = it }
+            am.requestAudioFocus(request)
+        } else {
+            @Suppress("DEPRECATION")
+            am.requestAudioFocus(
+                audioFocusChangeListener,
+                AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN
+            )
+        }
+
+        hasAudioFocus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        if (result == AudioManager.AUDIOFOCUS_REQUEST_DELAYED) {
+            resumeOnAudioFocusGain = true
+        }
+        return hasAudioFocus
+    }
+
+    private fun abandonMusicAudioFocus() {
+        val am = audioManager
+        if (am != null) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
+                } else {
+                    @Suppress("DEPRECATION")
+                    am.abandonAudioFocus(audioFocusChangeListener)
+                }
+            } catch (_: Exception) {}
+        }
+        hasAudioFocus = false
+        isDucked = false
+        applyVolumeToActivePlayer()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun resumeOrStartPlayback(
+        startForegroundNow: Boolean,
+        recordHistoryOnResume: Boolean = false
+    ) {
+        if (mediaPlayer == null || song == null || song?.path.isNullOrEmpty()) {
+            playAt(position, startForegroundNow)
+            return
+        }
+
+        if (!ensureAudioFocusForPlayback()) {
+            resumeOnAudioFocusGain = true
+            return
+        }
+
+        try {
+            if (!isPlayerPlayingSafely(mediaPlayer)) {
+                applyVolumeToActivePlayer()
+                mediaPlayer?.start()
+                isPlayingLiveData.postValue(true)
+                sendBroadcast(Intent("SHOW_MINI_PLAYER").setPackage(packageName))
+                syncPlaybackNotificationState(isPlaying = true)
+                broadcastUiUpdateAll()
+                startProgressUpdates()
+
+                if (recordHistoryOnResume) {
+                    playlist.getOrNull(position)?.let { updatePlayHistory(it) }
+                }
+            }
+        } catch (_: Exception) {
+            playAt(position, startForegroundNow)
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun pausePlayback(abandonFocus: Boolean) {
+        finishCrossfadeImmediately()
+        if (abandonFocus) {
+            resumeOnAudioFocusGain = false
+        }
+        var changed = false
+        try {
+            if (isPlayerPlayingSafely(mediaPlayer)) {
+                mediaPlayer?.pause()
+                changed = true
+            }
+        } catch (_: Exception) {}
+
+        stopProgressUpdates()
+        isPlayingLiveData.postValue(false)
+        if (abandonFocus) {
+            abandonMusicAudioFocus()
+        }
+        if (changed || song != null) {
+            notifyUIAndUpdateNotification()
+        }
+    }
+
+    private fun startCrossfadeTransition(
+        outgoing: MediaPlayer,
+        incoming: MediaPlayer,
+        durationMs: Long
+    ) {
+        crossfadeRunnable?.let { uiHandler.removeCallbacks(it) }
+        isCrossfading = true
+        val startTime = SystemClock.uptimeMillis()
+
+        val runnable = object : Runnable {
+            override fun run() {
+                val elapsed = SystemClock.uptimeMillis() - startTime
+                val progress = (elapsed.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                val angle = (progress * (Math.PI / 2.0))
+                val masterScale = getOutputVolumeScale()
+                val outVol = (cos(angle).toFloat() * masterScale).coerceIn(0f, 1f)
+                val inVol = (sin(angle).toFloat() * masterScale).coerceIn(0f, 1f)
+
+                try {
+                    outgoing.setVolume(outVol, outVol)
+                } catch (_: Exception) {}
+                try {
+                    incoming.setVolume(inVol, inVol)
+                } catch (_: Exception) {}
+
+                if (progress < 1f && isCrossfading) {
+                    uiHandler.postDelayed(this, CROSSFADE_TICK_MS)
+                } else {
+                    finishCrossfadeImmediately()
+                }
+            }
+        }
+        crossfadeRunnable = runnable
+        uiHandler.post(runnable)
+    }
+
+    private fun finishCrossfadeImmediately() {
+        crossfadeRunnable?.let { uiHandler.removeCallbacks(it) }
+        crossfadeRunnable = null
+        isCrossfading = false
+        cleanupOutgoingPlayer()
+        applyVolumeToActivePlayer()
+    }
+
+    private fun cleanupOutgoingPlayer() {
+        val outgoing = outgoingMediaPlayer ?: return
+        outgoingMediaPlayer = null
+        try {
+            outgoing.setOnCompletionListener(null)
+            if (isPlayerPlayingSafely(outgoing)) {
+                outgoing.stop()
+            }
+        } catch (_: Exception) {}
+        try {
+            outgoing.release()
+        } catch (_: Exception) {}
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun syncPlaybackPreferencesWithService() {
+        if (isSimultaneousPlaybackEnabled()) {
+            resumeOnAudioFocusGain = false
+            abandonMusicAudioFocus()
+        } else if (isPlaybackActive()) {
+            ensureAudioFocusForPlayback()
+        }
+
+        if (!isCrossfadeEnabled() && isCrossfading) {
+            finishCrossfadeImmediately()
+        }
+
+        applyVolumeToActivePlayer()
+    }
+
+    private fun isDeviceLocked(): Boolean {
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        return km?.isKeyguardLocked == true
+    }
+
+    private fun hidePlaybackNotification() {
+        try {
+            if (isServiceStarted) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                } else {
+                    @Suppress("DEPRECATION")
+                    stopForeground(true)
+                }
+                isServiceStarted = false
+            }
+            val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(Constants.NOTIFICATION_ID)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun syncMediaSessionOnly(isPlaying: Boolean) {
+        val currentSong = playlist.getOrNull(position) ?: song
+        val currentMs = mediaPlayer?.currentPosition ?: 0
+        val durationMs = (mediaPlayer?.duration ?: currentSong?.duration?.toInt() ?: 0).coerceAtLeast(1)
+        val artworkBitmap = getNotificationArtwork(currentSong?.artUri)
+
+        val shouldBeActive = !(isDeviceLocked() && !isLockScreenPlayingEnabled())
+        mediaSession?.let { session ->
+            session.isActive = shouldBeActive
+            if (shouldBeActive) {
+                updateMediaSessionState(
+                    isPlaying,
+                    currentMs.toLong(),
+                    durationMs.toLong(),
+                    currentSong,
+                    artworkBitmap
+                )
+            }
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun registerScreenStateReceiver() {
+        if (screenStateReceiver != null) return
+        screenStateReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                val isPlaying = mediaPlayer?.isPlaying == true
+                when (intent?.action) {
+                    Intent.ACTION_SCREEN_OFF -> {
+                        if (!isLockScreenPlayingEnabled()) {
+                            mediaSession?.isActive = false
+                        }
+                        if (song != null && isNotificationsEnabled()) {
+                            updateNotification(isPlaying)
+                        }
+                    }
+                    Intent.ACTION_USER_PRESENT -> {
+                        if (song != null) {
+                            syncMediaSessionOnly(isPlaying)
+                            if (isNotificationsEnabled()) {
+                                updateNotification(isPlaying)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        ContextCompat.registerReceiver(
+            this,
+            screenStateReceiver,
+            filter,
+            ContextCompat.RECEIVER_EXPORTED
+        )
     }
 
     private fun toggleFavoriteCurrentSong() {
@@ -958,38 +1453,27 @@ class MusicService : Service() {
                 when (intent?.action) {
 
                     Constants.ACTION_PLAY -> {
-
-                        if (mediaPlayer?.isPlaying == false) {
-                            mediaPlayer?.start()
-                            sendBroadcast(Intent("SHOW_MINI_PLAYER"))
-                            notifyUIAndUpdateNotification()
-
-                        } else if (mediaPlayer == null) {
-                            playAt(position, false)
-                            return
-                        }
+                        resumeOrStartPlayback(startForegroundNow = false)
                     }
 
                     Constants.ACTION_PAUSE -> {
-
-                        if (mediaPlayer?.isPlaying == true) {
-                            mediaPlayer!!.pause()
-                            notifyUIAndUpdateNotification()
-                        }
+                        pausePlayback(abandonFocus = true)
                     }
 
                     Constants.ACTION_NEXT -> {
                         if (playlist.isNotEmpty()) {
+                            val fadeMs = if (isCrossfadeEnabled() && isPlayerPlayingSafely(mediaPlayer)) MANUAL_CROSSFADE_DURATION_MS else 0L
                             position = (position + 1) % playlist.size
-                            playAt(position, startForegroundNow = false)
+                            playAt(position, startForegroundNow = false, crossfadeDurationMs = fadeMs)
                             sendBroadcast(Intent("SHOW_MINI_PLAYER").setPackage(packageName))
                         }
                     }
 
                     Constants.ACTION_PREVIOUS -> {
                         if (playlist.isNotEmpty()) {
+                            val fadeMs = if (isCrossfadeEnabled() && isPlayerPlayingSafely(mediaPlayer)) MANUAL_CROSSFADE_DURATION_MS else 0L
                             position = if (position == 0) playlist.lastIndex else position - 1
-                            playAt(position, startForegroundNow = false)
+                            playAt(position, startForegroundNow = false, crossfadeDurationMs = fadeMs)
                             sendBroadcast(Intent("SHOW_MINI_PLAYER").setPackage(packageName))
                         }
                     }
@@ -1012,22 +1496,72 @@ class MusicService : Service() {
         )
     }
 
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun pausePlaybackOnDetach() {
+        if (!isPauseOnDetachEnabled() || !isPlaybackActive()) return
+        pausePlayback(abandonFocus = true)
+    }
+
+    private fun isExternalDetachableSink(device: AudioDeviceInfo): Boolean {
+        if (!device.isSink) return false
+        return when (device.type) {
+            AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_USB_HEADSET,
+            AudioDeviceInfo.TYPE_USB_DEVICE,
+            AudioDeviceInfo.TYPE_USB_ACCESSORY,
+            AudioDeviceInfo.TYPE_HEARING_AID -> true
+            else -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    (device.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                            device.type == AudioDeviceInfo.TYPE_BLE_SPEAKER)
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun registerAudioDeviceCallback() {
+        if (audioDeviceCallback != null) return
+        val am = audioManager ?: return
+        val callback = object : AudioDeviceCallback() {
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+                if (removedDevices.isNullOrEmpty()) return
+                if (removedDevices.any { isExternalDetachableSink(it) }) {
+                    pausePlaybackOnDetach()
+                }
+            }
+        }
+        audioDeviceCallback = callback
+        am.registerAudioDeviceCallback(callback, uiHandler)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
     private fun registerNoisyReceiver() {
         if (noisyReceiver != null) return
         noisyReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
-                if (intent?.action == android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
-                    val prefs = getSharedPreferences("app_settings", Context.MODE_PRIVATE)
-                    val pauseOnDetach = prefs.getBoolean("pause_on_detach", true)
-                    if (pauseOnDetach && mediaPlayer?.isPlaying == true) {
-                        mediaPlayer?.pause()
-                        notifyUIAndUpdateNotification()
+                when (intent?.action) {
+                    AudioManager.ACTION_AUDIO_BECOMING_NOISY -> {
+                        pausePlaybackOnDetach()
+                    }
+                    Intent.ACTION_HEADSET_PLUG -> {
+                        val state = intent.getIntExtra("state", -1)
+                        if (state == 0) {
+                            pausePlaybackOnDetach()
+                        }
                     }
                 }
             }
         }
-        val filter = IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY)
-        registerReceiver(noisyReceiver, filter)
+        val filter = IntentFilter().apply {
+            addAction(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+            addAction(Intent.ACTION_HEADSET_PLUG)
+        }
+        ContextCompat.registerReceiver(
+            this,
+            noisyReceiver,
+            filter,
+            ContextCompat.RECEIVER_EXPORTED
+        )
     }
 
     // ------------------ UI broadcast helpers ------------------
@@ -1132,12 +1666,14 @@ class MusicService : Service() {
         sendTimerUpdateBroadcast(0L)
     }
 
+    @RequiresApi(Build.VERSION_CODES.P)
     private fun stopMusicBySleepTimer() {
 
         try {
-            mediaPlayer?.pause()
-
-            stopForeground(false)
+            pausePlayback(abandonFocus = true)
+            if (isServiceStarted) {
+                stopForeground(false)
+            }
             sendTimerUpdateBroadcast(0)
             sendBroadcast(Intent(Constants.ACTION_MUSIC_STOPPED_BY_TIMER))
 

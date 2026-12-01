@@ -30,11 +30,20 @@ import kotlinx.coroutines.withContext
 object SongMenuManager {
 
     fun handlePlay(context: Context, song: Music) {
+        val prefs = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+        val notificationsEnabled = prefs.getBoolean("notifications_enabled", true)
         val intent = Intent(context, MusicService::class.java).apply {
             action = Constants.ACTION_PLAY_BOTTOM_SHEET
             putExtra("song", song)
+            if (notificationsEnabled) {
+                putExtra("startedAsForeground", true)
+            }
         }
-        ContextCompat.startForegroundService(context, intent)
+        if (notificationsEnabled) {
+            ContextCompat.startForegroundService(context, intent)
+        } else {
+            context.startService(intent)
+        }
     }
 
 

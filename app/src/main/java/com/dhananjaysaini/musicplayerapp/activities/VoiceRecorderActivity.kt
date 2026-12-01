@@ -31,6 +31,7 @@ import com.dhananjaysaini.musicplayerapp.R
 import com.dhananjaysaini.musicplayerapp.adapter.RecordingsAdapter
 import com.dhananjaysaini.musicplayerapp.databinding.ActivityVoiceRecorderBinding
 import com.dhananjaysaini.musicplayerapp.model.RecordingItem
+import com.dhananjaysaini.musicplayerapp.service.MusicService
 import com.dhananjaysaini.musicplayerapp.utils.LocaleHelper
 import com.dhananjaysaini.musicplayerapp.utils.ThemeManager
 import java.io.File
@@ -412,6 +413,7 @@ class VoiceRecorderActivity : AppCompatActivity() {
                     adapter.setPlaybackState(path, pos, dur, false)
                     handler.removeCallbacks(playbackProgressRunnable)
                 } else {
+                    MusicService.pauseIfSimultaneousDisabled(this)
                     player.start()
                     val pos = player.currentPosition
                     val dur = player.duration
@@ -431,6 +433,7 @@ class VoiceRecorderActivity : AppCompatActivity() {
     private fun startPlaybackForFile(item: RecordingItem, startPositionMs: Int) {
         val path = item.file.absolutePath
         currentlyPlayingFilePath = path
+        MusicService.pauseIfSimultaneousDisabled(this)
 
         try {
             playbackMediaPlayer = MediaPlayer().apply {

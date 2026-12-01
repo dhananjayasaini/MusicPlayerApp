@@ -122,6 +122,7 @@ class EqualizerManager(private val context: Context) {
                     if (position == lastPosition) return
                     lastPosition = position
                     selectedPresetIndex = position
+                    bandLevels.clear()
                     safeEffectCall { eq.usePreset(position.toShort()) }
                     bandControls.forEachIndexed { index, (bar, tv) ->
                         updateBandProgress(eq, index, bar, tv)
@@ -150,6 +151,7 @@ class EqualizerManager(private val context: Context) {
             seekBar = binding.seekBass,
             initialProgress = initialStrength
         ) { progress ->
+            bassStrength = progress.toShort()
             safeEffectCall { bassBoost?.setStrength(progress.toShort()) }
         }
     }
@@ -164,6 +166,7 @@ class EqualizerManager(private val context: Context) {
             seekBar = binding.seekVirtualizer,
             initialProgress = initialStrength
         ) { progress ->
+            virtualizerStrength = progress.toShort()
             safeEffectCall { virtualizer?.setStrength(progress.toShort()) }
         }
     }
@@ -274,6 +277,7 @@ class EqualizerManager(private val context: Context) {
 
         bar.onProgressChanged = { value ->
             val level = (value + minLevel).toShort()
+            bandLevels[bandIndex.toShort()] = level
             safeEffectCall { eq.setBandLevel(bandIndex.toShort(), level) }
             tv.text = (level / 100).toString()
         }
@@ -313,6 +317,55 @@ class EqualizerManager(private val context: Context) {
         private var isEqEnabled: Boolean = true
         private var selectedPresetIndex: Int = 0
         private var selectedReverbIndex: Int = 0
+        private var bassStrength: Short = 0
+        private var virtualizerStrength: Short = 0
+        private val bandLevels = mutableMapOf<Short, Short>()
+
+        /**
+         * Re-attaches existing equalizer effects to a new audio session (e.g., after crossfade
+         * swaps to a fresh MediaPlayer instance) only if effects were already active.
+         */
+        fun reattachIfInitialized(audioSessionId: Int) {
+            if (audioSessionId <= 0 || attachedSessionId == -1 || attachedSessionId == audioSessionId) {
+                return
+            }
+            if (ensureSessionEffects(audioSessionId)) {
+                safeEffectCall {
+                    equalizer?.let { eq ->
+                        if (bandLevels.isEmpty() && selectedPresetIndex > 0) {
+                            val count = eq.numberOfPresets.toInt()
+                            if (selectedPresetIndex < count) {
+                                eq.usePreset(selectedPresetIndex.toShort())
+                            }
+                        } else {
+                            bandLevels.forEach { (band, level) ->
+                                eq.setBandLevel(band, level)
+                            }
+                        }
+                    }
+                }
+                safeEffectCall {
+                    if (bassStrength > 0) bassBoost?.setStrength(bassStrength)
+                }
+                safeEffectCall {
+                    if (virtualizerStrength > 0) virtualizer?.setStrength(virtualizerStrength)
+                }
+                safeEffectCall {
+                    reverb?.let { rev ->
+                        val presetValue = when (selectedReverbIndex) {
+                            1 -> PresetReverb.PRESET_SMALLROOM
+                            2 -> PresetReverb.PRESET_MEDIUMROOM
+                            3 -> PresetReverb.PRESET_LARGEROOM
+                            4 -> PresetReverb.PRESET_MEDIUMHALL
+                            5 -> PresetReverb.PRESET_LARGEHALL
+                            6 -> PresetReverb.PRESET_PLATE
+                            else -> PresetReverb.PRESET_NONE
+                        }
+                        rev.preset = presetValue
+                    }
+                }
+            }
+        }
 
         /**
          * Ensures native audio effects are attached to [audioSessionId], reusing valid instances

@@ -89,6 +89,8 @@ open class PlayerActivity : AppCompatActivity() {
         binding = ActivityPlayerBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        applyWindowPreferences()
+
         ViewCompat.setOnApplyWindowInsetsListener(binding.playerRoot) { _, insets ->
             val systemBars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
@@ -393,12 +395,7 @@ open class PlayerActivity : AppCompatActivity() {
         super.onResume()
         playerViewModel.updateUiState()
 
-        val settingsPrefs = getSharedPreferences("app_settings", Context.MODE_PRIVATE)
-        if (settingsPrefs.getBoolean("keep_screen_on", false)) {
-            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        } else {
-            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
+        applyWindowPreferences()
 
         currentBackgroundGradient?.let {
             binding.playerRoot.background = it
@@ -465,6 +462,27 @@ open class PlayerActivity : AppCompatActivity() {
             }
         }
         timerReceiver = null
+    }
+
+    private fun applyWindowPreferences() {
+        val settingsPrefs = getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+        if (settingsPrefs.getBoolean("keep_screen_on", false)) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+
+        val showOnLockScreen = settingsPrefs.getBoolean("lock_screen_playing", true)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(showOnLockScreen)
+        } else {
+            @Suppress("DEPRECATION")
+            if (showOnLockScreen) {
+                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+            } else {
+                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+            }
+        }
     }
 
     private fun formatTime(millis: Long): String {
