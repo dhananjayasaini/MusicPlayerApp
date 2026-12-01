@@ -266,7 +266,7 @@
                 android:src="@drawable/ic_settings_arrow_right" />
         </LinearLayout>
 
-        <!-- 4. Dark Mode (Preserved Functionality) -->
+        <!-- 4. Dark Mode (Hidden as requested) -->
         <LinearLayout
             android:id="@+id/rowDarkMode"
             android:layout_width="match_parent"
@@ -278,7 +278,8 @@
             android:paddingTop="12dp"
             android:paddingBottom="12dp"
             android:paddingStart="4dp"
-            android:paddingEnd="4dp">
+            android:paddingEnd="4dp"
+            android:visibility="gone">
 
             <ImageView
                 android:layout_width="24dp"

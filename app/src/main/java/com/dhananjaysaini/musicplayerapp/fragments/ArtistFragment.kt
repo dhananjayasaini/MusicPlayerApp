@@ -12,11 +12,13 @@ import com.dhananjaysaini.musicplayerapp.R
 import com.dhananjaysaini.musicplayerapp.activities.ArtistSongsActivity
 import com.dhananjaysaini.musicplayerapp.adapter.ArtistAdapter
 import com.dhananjaysaini.musicplayerapp.databinding.FragmentArtistBinding
+import com.dhananjaysaini.musicplayerapp.model.CategoryItemData
+import com.dhananjaysaini.musicplayerapp.model.CategoryType
 import com.dhananjaysaini.musicplayerapp.model.MusicArtist
 import com.dhananjaysaini.musicplayerapp.service.MusicService
 import com.dhananjaysaini.musicplayerapp.utils.ArtistOptionsBottomSheet
 import com.dhananjaysaini.musicplayerapp.utils.LocaleHelper
-import com.dhananjaysaini.musicplayerapp.utils.SelectSongsBottomSheet
+import com.dhananjaysaini.musicplayerapp.utils.SelectCategoryBottomSheet
 import com.dhananjaysaini.musicplayerapp.utils.SongSortManager
 import com.dhananjaysaini.musicplayerapp.utils.SortSongsBottomSheet
 import com.dhananjaysaini.musicplayerapp.utils.ThemeManager
@@ -123,10 +125,24 @@ class ArtistFragment : Fragment(R.layout.fragment_artist) {
         }
 
         binding.btnSelectSongs.setOnClickListener {
-            val allSongs = mainViewModel.musicListLiveData.value ?: MusicService.allSongs
-            val sorted = SongSortManager.sortSongs(allSongs, requireContext())
-            val selectSheet = SelectSongsBottomSheet.newInstance(ArrayList(sorted))
-            selectSheet.show(parentFragmentManager, "SelectSongsBottomSheet")
+            val items = rawArtists.map { artist ->
+                val albumStr = if (artist.albumCount <= 1) "1 album" else "${artist.albumCount} albums"
+                val songStr = LocaleHelper.getSongCountString(requireContext(), artist.songCount)
+                CategoryItemData(
+                    id = artist.name,
+                    title = artist.name,
+                    subtitle = "$albumStr • $songStr",
+                    count = artist.songCount,
+                    artUri = artist.artUri,
+                    iconRes = R.drawable.ic_neon_artist,
+                    isRoundIcon = true
+                )
+            }
+            val selectSheet = SelectCategoryBottomSheet.newInstance(CategoryType.ARTIST, ArrayList(items))
+            selectSheet.onCategoryItemsChanged = {
+                mainViewModel.loadMusic(requireContext(), force = true)
+            }
+            selectSheet.show(parentFragmentManager, "SelectArtistsBottomSheet")
         }
     }
 

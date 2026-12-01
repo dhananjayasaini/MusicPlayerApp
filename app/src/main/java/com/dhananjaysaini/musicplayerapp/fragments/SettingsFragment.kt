@@ -124,6 +124,7 @@ class SettingsFragment : Fragment() {
         }
 
         // 4. Dark Mode
+/*        binding.rowDarkMode.visibility = View.GONE
         val isDark = ThemeManager.isDarkTheme(requireContext())
         binding.switchDarkMode.isChecked = isDark
         binding.tvDarkModeStatus.text = if (isDark) getString(R.string.status_on) else getString(R.string.status_off)
@@ -148,7 +149,7 @@ class SettingsFragment : Fragment() {
                 ThemeManager.saveTheme(requireContext(), lightTheme)
             }
             requireActivity().recreate()
-        }
+        }*/
 
         // 5. Equalizer & Bass Boost
         equalizerManager = EqualizerManager(requireContext())

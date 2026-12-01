@@ -11,6 +11,7 @@ import com.dhananjaysaini.musicplayerapp.R
 import com.dhananjaysaini.musicplayerapp.adapter.PlaylistAdapter
 import com.dhananjaysaini.musicplayerapp.databinding.BottomSheetPlaylistPickerBinding
 import com.dhananjaysaini.musicplayerapp.model.Music
+import com.dhananjaysaini.musicplayerapp.viewmodel.FavouriteViewModel
 import com.dhananjaysaini.musicplayerapp.viewmodel.PlaylistViewModel
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 
@@ -21,6 +22,7 @@ class PlaylistPickerBottomSheet : BottomSheetDialogFragment {
     private lateinit var playListAdapter: PlaylistAdapter
 
     private val playlistViewModel: PlaylistViewModel by activityViewModels()
+    private val favouriteViewModel: FavouriteViewModel by activityViewModels()
 
     constructor() : super()
 
@@ -75,6 +77,23 @@ class PlaylistPickerBottomSheet : BottomSheetDialogFragment {
             showCreatePlaylistDialog()
         }
 
+        binding.rowMyFavourite.setOnClickListener {
+            FavouriteManager.init(requireContext())
+            songs.forEach { song ->
+                FavouriteManager.addFavourite(song)
+                favouriteViewModel.setFavourite(song.id, true)
+            }
+
+            val favName = getString(R.string.my_favourite)
+            val msg = if (songs.size > 1) {
+                getString(R.string.songs_added_to_playlist, songs.size, favName)
+            } else {
+                getString(R.string.toast_added_to_playlist, favName)
+            }
+            Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show()
+            dismiss()
+        }
+
         return binding.root
     }
 
@@ -109,6 +128,10 @@ class PlaylistPickerBottomSheet : BottomSheetDialogFragment {
     private fun observePlaylists() {
         playlistViewModel.playlists.observe(viewLifecycleOwner) { playlists ->
             playListAdapter.update(playlists)
+        }
+
+        favouriteViewModel.favouriteIds.observe(viewLifecycleOwner) { ids ->
+            binding.tvFavCount.text = LocaleHelper.getSongCountString(requireContext(), ids.size)
         }
     }
 

@@ -40,6 +40,9 @@ class PlaylistSongsFragment : Fragment(R.layout.fragment_playlist_songs) {
     private lateinit var playlistSongsAdapter: PlaylistSongsAdapter
     private val songs = ArrayList<Music>()
     private var currentSongIds: List<String> = emptyList()
+    private var currentFavIds: List<String> = emptyList()
+    private var currentRecentPlayedIds: List<String> = emptyList()
+    private var currentTopTracksIds: List<String> = emptyList()
 
     private var isSearchMode = false
     private var currentSearchQuery = ""
@@ -143,6 +146,28 @@ class PlaylistSongsFragment : Fragment(R.layout.fragment_playlist_songs) {
             openAddSongsSheet()
         }
 
+        val canAddSongs = (playlistId != -1 || playlistType == "favourite")
+        binding.btnAddSongsHeader.visibility = if (canAddSongs) View.VISIBLE else View.GONE
+        binding.btnAddSongsHeader.setOnClickListener {
+            openAddSongsSheet()
+        }
+
+        binding.btnSelectPlaylistSongs.setOnClickListener {
+            if (songs.isEmpty()) {
+                Toast.makeText(requireContext(), getString(R.string.nothing_found), Toast.LENGTH_SHORT).show()
+            } else {
+                val selectSheet = com.dhananjaysaini.musicplayerapp.utils.SelectSongsBottomSheet.newInstance(ArrayList(songs))
+                selectSheet.onSongsHidden = { hiddenList ->
+                    onSongsDeletedFromDevice(hiddenList)
+                }
+                selectSheet.onSongsDeleted = { deletedList ->
+                    onSongsDeletedFromDevice(deletedList)
+                    mainVM.loadMusic(requireContext(), force = true)
+                }
+                selectSheet.show(parentFragmentManager, "SelectPlaylistSongsBottomSheet")
+            }
+        }
+
         setupSearch()
 
         // Top-right 3 dots on playlist detail screen
@@ -213,10 +238,11 @@ class PlaylistSongsFragment : Fragment(R.layout.fragment_playlist_songs) {
                 binding.playlistCardIcon.imageTintList = null
 
                 favouriteVM.favouriteIds.observe(viewLifecycleOwner) { ids ->
-                    val all = MusicService.allSongs.ifEmpty { mainVM.musicListLiveData.value ?: emptyList() }
-                    songs.clear()
-                    songs.addAll(all.filter { it.id in ids })
-                    refreshDisplayedSongs()
+                    currentFavIds = ids
+                    refreshFavouriteSongs()
+                }
+                mainVM.musicListLiveData.observe(viewLifecycleOwner) {
+                    refreshFavouriteSongs()
                 }
             }
             "recently_added" -> {
@@ -237,14 +263,12 @@ class PlaylistSongsFragment : Fragment(R.layout.fragment_playlist_songs) {
 
                 MusicDatabase.getDatabase(requireContext()).playHistoryDao().getRecentlyPlayed()
                     .observe(viewLifecycleOwner) { history ->
-                        val all = MusicService.allSongs.ifEmpty { mainVM.musicListLiveData.value ?: emptyList() }
-                        val songMap = all.associateBy { it.id }
-                        songs.clear()
-                        history.forEach { item ->
-                            songMap[item.songId]?.let { songs.add(it) }
-                        }
-                        refreshDisplayedSongs()
+                        currentRecentPlayedIds = history.map { it.songId }
+                        refreshHistorySongs(currentRecentPlayedIds)
                     }
+                mainVM.musicListLiveData.observe(viewLifecycleOwner) {
+                    refreshHistorySongs(currentRecentPlayedIds)
+                }
             }
             "top_tracks" -> {
                 binding.playlistCardBox.background = ContextCompat.getDrawable(requireContext(), R.drawable.bg_preset_top)
@@ -253,14 +277,12 @@ class PlaylistSongsFragment : Fragment(R.layout.fragment_playlist_songs) {
 
                 MusicDatabase.getDatabase(requireContext()).playHistoryDao().getTopPlayed()
                     .observe(viewLifecycleOwner) { history ->
-                        val all = MusicService.allSongs.ifEmpty { mainVM.musicListLiveData.value ?: emptyList() }
-                        val songMap = all.associateBy { it.id }
-                        songs.clear()
-                        history.forEach { item ->
-                            songMap[item.songId]?.let { songs.add(it) }
-                        }
-                        refreshDisplayedSongs()
+                        currentTopTracksIds = history.map { it.songId }
+                        refreshHistorySongs(currentTopTracksIds)
                     }
+                mainVM.musicListLiveData.observe(viewLifecycleOwner) {
+                    refreshHistorySongs(currentTopTracksIds)
+                }
             }
             else -> {
                 // Custom playlist
@@ -479,8 +501,32 @@ class PlaylistSongsFragment : Fragment(R.layout.fragment_playlist_songs) {
         )
     }
 
+    private fun refreshFavouriteSongs() {
+        val all = mainVM.musicListLiveData.value ?: MusicService.allSongs
+        songs.clear()
+        songs.addAll(all.filter { it.id in currentFavIds })
+        refreshDisplayedSongs()
+    }
+
+    private fun refreshHistorySongs(orderedIds: List<String>) {
+        val all = mainVM.musicListLiveData.value ?: MusicService.allSongs
+        val songMap = all.associateBy { it.id }
+        songs.clear()
+        orderedIds.forEach { songId ->
+            songMap[songId]?.let { songs.add(it) }
+        }
+        refreshDisplayedSongs()
+    }
+
+    fun onSongsDeletedFromDevice(deletedSongs: List<Music>) {
+        if (deletedSongs.isEmpty()) return
+        val deletedIds = deletedSongs.map { it.id }.toSet()
+        songs.removeAll { it.id in deletedIds }
+        refreshDisplayedSongs()
+    }
+
     private fun updateSongs() {
-        val allSongs = MusicService.allSongs
+        val allSongs = mainVM.musicListLiveData.value ?: MusicService.allSongs
 
         if (currentSongIds.isEmpty()) {
             songs.clear()

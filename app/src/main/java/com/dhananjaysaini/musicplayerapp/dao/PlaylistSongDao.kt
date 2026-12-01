@@ -17,6 +17,12 @@ interface PlaylistSongDao {
     @Query("DELETE FROM playlist_songs WHERE playlistId=:playlistId AND songId=:songId")
     suspend fun removeSong(playlistId: Int, songId: String)
 
+    @Query("DELETE FROM playlist_songs WHERE songId=:songId")
+    suspend fun removeSongFromAllPlaylists(songId: String)
+
+    @Query("DELETE FROM playlist_songs WHERE playlistId=:playlistId")
+    suspend fun removeAllSongsForPlaylist(playlistId: Int)
+
     @Query("SELECT songId FROM playlist_songs WHERE playlistId=:playlistId")
     fun getSongIds(playlistId: Int): LiveData<List<String>>
 

@@ -21,6 +21,7 @@ class PlaylistRepository(
     }
 
     suspend fun deletePlaylist(id: Int) {
+        playlistSongDao.removeAllSongsForPlaylist(id)
         playlistDao.deletePlaylist(id)
     }
 

@@ -40,7 +40,7 @@
                 android:layout_height="24dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/sort_by"
-                android:src="@drawable/ic_sort_arrows" />
+                android:src="@drawable/ic_neon_sort" />
 
             <View
                 android:layout_width="1dp"
@@ -55,7 +55,7 @@
                 android:layout_height="24dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/select_songs"
-                android:src="@drawable/ic_list_view" />
+                android:src="@drawable/ic_neon_select_list" />
         </LinearLayout>
     </RelativeLayout>
 

@@ -569,7 +569,8 @@ class MainActivity : AppCompatActivity() {
         ThemeManager.applyThemeToActivity(this)
         updateToolbarColors()
         if (hasStoragePermission()) {
-            mainViewModel.loadMusic(this)
+            val forceReload = DeleteManager.consumeNeedsMusicReload()
+            mainViewModel.loadMusic(this, force = forceReload)
         }
         if (MusicService.song != null && MusicService.mediaPlayer != null) {
             binding.miniPlayerContainer.visibility = View.VISIBLE
@@ -588,7 +589,7 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {}
     }
 
-    @RequiresApi(Build.VERSION_CODES.Q)
+    @Suppress("DEPRECATION")
     override fun onActivityResult(
         requestCode: Int,
         resultCode: Int,
@@ -596,8 +597,7 @@ class MainActivity : AppCompatActivity() {
     ) {
         super.onActivityResult(requestCode, resultCode, data)
 
-        if (requestCode == DeleteManager.DELETE_REQUEST_CODE && resultCode == Activity.RESULT_OK) {
-            Toast.makeText(this, getString(R.string.toast_song_deleted), Toast.LENGTH_SHORT).show()
+        DeleteManager.handleActivityResult(this, requestCode, resultCode) {
             mainViewModel.loadMusic(this, true)
         }
     }

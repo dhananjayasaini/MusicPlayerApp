@@ -17,10 +17,12 @@ import com.dhananjaysaini.musicplayerapp.database.MusicDatabase
 import com.dhananjaysaini.musicplayerapp.databinding.FragmentPlaylistBinding
 import com.dhananjaysaini.musicplayerapp.model.Music
 import com.dhananjaysaini.musicplayerapp.model.PlaylistEntity
+import com.dhananjaysaini.musicplayerapp.model.PlaylistItemData
 import com.dhananjaysaini.musicplayerapp.service.MusicService
 import com.dhananjaysaini.musicplayerapp.utils.CreatePlaylistDialog
 import com.dhananjaysaini.musicplayerapp.utils.LocaleHelper
 import com.dhananjaysaini.musicplayerapp.utils.PlaylistFolderOptionsBottomSheet
+import com.dhananjaysaini.musicplayerapp.utils.SelectPlaylistsBottomSheet
 import com.dhananjaysaini.musicplayerapp.viewmodel.FavouriteViewModel
 import com.dhananjaysaini.musicplayerapp.viewmodel.MainViewModel
 import com.dhananjaysaini.musicplayerapp.viewmodel.PlaylistViewModel
@@ -129,7 +131,7 @@ class PlaylistFragment : Fragment(R.layout.fragment_playlist) {
             startActivity(intent)
         }
 
-        // Clicks: Create & Restore
+        // Clicks: Create & Select Playlists
         binding.btnCreatePlaylist.setOnClickListener {
             showCreateDialog()
         }
@@ -138,13 +140,8 @@ class PlaylistFragment : Fragment(R.layout.fragment_playlist) {
             showCreateDialog()
         }
 
-        binding.btnRestorePlaylist.setOnClickListener {
-            Toast.makeText(requireContext(), getString(R.string.toast_coming_soon), Toast.LENGTH_SHORT).show()
-        }
-
-        // Clicks: 3 dots menus for folder presets
-        binding.btnPlaylistMoreTop.setOnClickListener {
-            Toast.makeText(requireContext(), getString(R.string.toast_coming_soon), Toast.LENGTH_SHORT).show()
+        binding.btnSelectPlaylists.setOnClickListener {
+            openSelectPlaylistsSheet()
         }
 
         binding.btnMenuFav.setOnClickListener {
@@ -243,6 +240,81 @@ class PlaylistFragment : Fragment(R.layout.fragment_playlist) {
             intent.putExtra("playlistId", playlist.songId)
             intent.putExtra("playlistName", playlist.name)
             startActivity(intent)
+        }
+    }
+
+    private fun openSelectPlaylistsSheet() {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val items = ArrayList<PlaylistItemData>()
+
+            // 1. My Favourite
+            val favCount = favouriteViewModel.favouriteIds.value?.size ?: 0
+            items.add(
+                PlaylistItemData(
+                    id = -1,
+                    name = getString(R.string.my_favourite),
+                    songCount = favCount,
+                    iconRes = R.drawable.ic_neon_favourite,
+                    bgDrawableRes = R.drawable.bg_preset_fav,
+                    isCustom = false
+                )
+            )
+
+            // 2. Recently Added
+            val recentAddCount = mainViewModel.musicListLiveData.value?.size ?: 0
+            items.add(
+                PlaylistItemData(
+                    id = -2,
+                    name = getString(R.string.recently_added),
+                    songCount = recentAddCount,
+                    iconRes = R.drawable.ic_neon_recent_add,
+                    bgDrawableRes = R.drawable.bg_preset_recent_add,
+                    isCustom = false
+                )
+            )
+
+            // 3. Recently Played
+            items.add(
+                PlaylistItemData(
+                    id = -3,
+                    name = getString(R.string.recently_played),
+                    songCount = recentPlayedSongs.size,
+                    iconRes = R.drawable.ic_neon_timer,
+                    bgDrawableRes = R.drawable.bg_preset_recent_play,
+                    isCustom = false
+                )
+            )
+
+            // 4. My Top Tracks
+            items.add(
+                PlaylistItemData(
+                    id = -4,
+                    name = getString(R.string.my_top_tracks),
+                    songCount = topTracksSongs.size,
+                    iconRes = R.drawable.ic_neon_fire,
+                    bgDrawableRes = R.drawable.bg_preset_top,
+                    isCustom = false
+                )
+            )
+
+            // 5. Custom Playlists
+            val customPlaylists = playlistViewModel.playlists.value ?: emptyList()
+            for (p in customPlaylists) {
+                val songCount = playlistViewModel.getSongIdsList(p.songId).size
+                items.add(
+                    PlaylistItemData(
+                        id = p.songId,
+                        name = p.name,
+                        songCount = songCount,
+                        iconRes = R.drawable.ic_neon_playlist_card,
+                        bgDrawableRes = R.drawable.bg_dialog_playlist_icon,
+                        isCustom = true
+                    )
+                )
+            }
+
+            val sheet = SelectPlaylistsBottomSheet.newInstance(items)
+            sheet.show(parentFragmentManager, "SelectPlaylistsBottomSheet")
         }
     }
 

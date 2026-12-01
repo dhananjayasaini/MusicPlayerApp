@@ -435,4 +435,22 @@
     <string name="filter_recently_played">Recently played</string>
     <string name="filter_top_tracks">My top tracks</string>
     <string name="songs_added_success">%d song(s) added</string>
+    <string name="select_playlists">Select playlists</string>
+    <string name="search_playlists_hint">Search playlists</string>
+    <string name="delete_playlists_dialog_title">Delete Playlists</string>
+    <string name="delete_playlists_dialog_message">Are you sure you want to delete %d playlist(s)?</string>
+    <string name="playlists_deleted_toast">%d playlist(s) deleted</string>
+    <string name="preset_cannot_delete_toast">Preset playlists cannot be deleted</string>
+    <string name="select_folders">Select folders</string>
+    <string name="search_folders_hint">Search folders</string>
+    <string name="delete_folders_dialog_title">Delete Folders</string>
+    <string name="delete_folders_dialog_message">Are you sure you want to delete all songs in %d folder(s)?</string>
+    <string name="select_albums">Select albums</string>
+    <string name="search_albums_hint">Search albums</string>
+    <string name="delete_albums_dialog_title">Delete Albums</string>
+    <string name="delete_albums_dialog_message">Are you sure you want to delete all songs in %d album(s)?</string>
+    <string name="select_artists">Select artists</string>
+    <string name="search_artists_hint">Search artists</string>
+    <string name="delete_artists_dialog_title">Delete Artists</string>
+    <string name="delete_artists_dialog_message">Are you sure you want to delete all songs of %d artist(s)?</string>
 </resources>

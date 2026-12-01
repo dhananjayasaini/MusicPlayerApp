@@ -11,12 +11,14 @@ import com.dhananjaysaini.musicplayerapp.R
 import com.dhananjaysaini.musicplayerapp.activities.FolderSongsActivity
 import com.dhananjaysaini.musicplayerapp.adapter.FolderAdapter
 import com.dhananjaysaini.musicplayerapp.databinding.FragmentFolderBinding
+import com.dhananjaysaini.musicplayerapp.model.CategoryItemData
+import com.dhananjaysaini.musicplayerapp.model.CategoryType
 import com.dhananjaysaini.musicplayerapp.model.SongFolder
 import com.dhananjaysaini.musicplayerapp.service.MusicService
 import com.dhananjaysaini.musicplayerapp.utils.HiddenSongManager
 import com.dhananjaysaini.musicplayerapp.utils.LocaleHelper
 import com.dhananjaysaini.musicplayerapp.utils.PlaylistFolderOptionsBottomSheet
-import com.dhananjaysaini.musicplayerapp.utils.SelectSongsBottomSheet
+import com.dhananjaysaini.musicplayerapp.utils.SelectCategoryBottomSheet
 import com.dhananjaysaini.musicplayerapp.utils.SongSortManager
 import com.dhananjaysaini.musicplayerapp.utils.SortSongsBottomSheet
 import com.dhananjaysaini.musicplayerapp.viewmodel.FolderViewModel
@@ -87,16 +89,20 @@ class FolderFragment : Fragment(R.layout.fragment_folder) {
         }
 
         binding.btnSelectSongs.setOnClickListener {
-            val allSongs = MusicService.allSongs.ifEmpty {
-                try {
-                    mainViewModel.musicListLiveData.value ?: emptyList()
-                } catch (_: Exception) {
-                    emptyList()
-                }
+            val items = currentFolders.map { folder ->
+                CategoryItemData(
+                    id = folder.path,
+                    title = folder.name,
+                    subtitle = LocaleHelper.getSongCountString(requireContext(), folder.songCount),
+                    count = folder.songCount,
+                    iconRes = R.drawable.ic_neon_folder
+                )
             }
-            val sorted = SongSortManager.sortSongs(allSongs, requireContext())
-            val selectSheet = SelectSongsBottomSheet.newInstance(ArrayList(sorted))
-            selectSheet.show(parentFragmentManager, "SelectSongsBottomSheet")
+            val selectSheet = SelectCategoryBottomSheet.newInstance(CategoryType.FOLDER, ArrayList(items))
+            selectSheet.onCategoryItemsChanged = {
+                folderViewModel.loadFolders(requireContext())
+            }
+            selectSheet.show(parentFragmentManager, "SelectFoldersBottomSheet")
         }
     }
 

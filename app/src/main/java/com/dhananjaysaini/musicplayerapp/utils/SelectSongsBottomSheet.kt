@@ -44,6 +44,8 @@ class SelectSongsBottomSheet : BottomSheetDialogFragment() {
     private val mainViewModel: MainViewModel by activityViewModels()
 
     private var initialSongs: ArrayList<Music> = arrayListOf()
+    var onSongsHidden: ((List<Music>) -> Unit)? = null
+    var onSongsDeleted: ((List<Music>) -> Unit)? = null
 
     companion object {
         private const val ARG_SONGS = "arg_songs"
@@ -323,6 +325,7 @@ class SelectSongsBottomSheet : BottomSheetDialogFragment() {
         val idsToHide = songs.map { it.id }.toSet()
         current.removeAll { idsToHide.contains(it.id) }
         mainViewModel.musicListLiveData.value = current
+        onSongsHidden?.invoke(songs)
 
         Toast.makeText(ctx, getString(R.string.hide_songs_toast), Toast.LENGTH_SHORT).show()
     }
@@ -333,7 +336,10 @@ class SelectSongsBottomSheet : BottomSheetDialogFragment() {
             .setTitle(R.string.delete_songs_dialog_title)
             .setMessage(getString(R.string.delete_songs_dialog_message, songs.size))
             .setPositiveButton(R.string.btn_ok) { _, _ ->
-                DeleteManager.deleteSongs(currentActivity, songs)
+                DeleteManager.deleteSongs(currentActivity, songs) { deletedSongs ->
+                    mainViewModel.loadMusic(currentActivity, true)
+                    onSongsDeleted?.invoke(deletedSongs)
+                }
                 dismiss()
             }
             .setNegativeButton(R.string.btn_cancel, null)

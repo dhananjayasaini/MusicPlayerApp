@@ -184,9 +184,9 @@
                     android:paddingEnd="24dp">
 
                     <ImageView
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:src="@drawable/ic_add_circle_gold" />
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:src="@drawable/ic_neon_add_songs" />
 
                     <TextView
                         android:layout_width="wrap_content"
