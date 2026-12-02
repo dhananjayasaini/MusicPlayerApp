@@ -16,18 +16,21 @@ import com.dhananjaysaini.musicplayerapp.model.CategoryType
 import com.dhananjaysaini.musicplayerapp.model.MusicArtist
 import com.dhananjaysaini.musicplayerapp.service.MusicService
 import com.dhananjaysaini.musicplayerapp.utils.AlbumOptionsBottomSheet
+import com.dhananjaysaini.musicplayerapp.utils.HomeScrollHelper
+import com.dhananjaysaini.musicplayerapp.utils.HomeScrollable
 import com.dhananjaysaini.musicplayerapp.utils.LocaleHelper
 import com.dhananjaysaini.musicplayerapp.utils.SelectCategoryBottomSheet
 import com.dhananjaysaini.musicplayerapp.utils.SongSortManager
 import com.dhananjaysaini.musicplayerapp.utils.SortSongsBottomSheet
 import com.dhananjaysaini.musicplayerapp.viewmodel.MainViewModel
 
-class AlbumFragment : Fragment(R.layout.fragment_album) {
+class AlbumFragment : Fragment(R.layout.fragment_album), HomeScrollable {
 
     private lateinit var binding: FragmentAlbumBinding
     private lateinit var albumAdapter: AlbumAdapter
     private lateinit var mainViewModel: MainViewModel
     private var rawAlbums: List<MusicArtist> = emptyList()
+    private var appBarOffset: Int = 0
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -41,6 +44,10 @@ class AlbumFragment : Fragment(R.layout.fragment_album) {
         val recycler = view.findViewById<RecyclerView>(R.id.artistRecycler)
         recycler.layoutManager = GridLayoutManager(requireContext(), 2)
         recycler.adapter = albumAdapter
+
+        HomeScrollHelper.attach(this, binding.appBarAlbums, recycler) { offset ->
+            appBarOffset = offset
+        }
 
         albumAdapter.onItemClick = { artist ->
             startActivity(
@@ -84,6 +91,10 @@ class AlbumFragment : Fragment(R.layout.fragment_album) {
 
             binding.totalArtist.text = LocaleHelper.getAlbumCountString(requireContext(), sorted.size)
         }
+    }
+
+    override fun isScrolledDown(): Boolean {
+        return ::binding.isInitialized && (appBarOffset != 0 || binding.artistRecycler.canScrollVertically(-1))
     }
 
     private fun applyAlbumSort(albums: List<MusicArtist>): List<MusicArtist> {

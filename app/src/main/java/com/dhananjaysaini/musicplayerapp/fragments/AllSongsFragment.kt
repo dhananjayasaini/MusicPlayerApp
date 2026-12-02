@@ -22,16 +22,19 @@ import com.dhananjaysaini.musicplayerapp.service.MusicService
 import com.dhananjaysaini.musicplayerapp.utils.BackgroundPlaybackPermissionHelper
 import com.dhananjaysaini.musicplayerapp.utils.DeleteManager
 import com.dhananjaysaini.musicplayerapp.utils.FavouriteManager
+import com.dhananjaysaini.musicplayerapp.utils.HomeScrollHelper
+import com.dhananjaysaini.musicplayerapp.utils.HomeScrollable
 import com.dhananjaysaini.musicplayerapp.utils.LocaleHelper
 import com.dhananjaysaini.musicplayerapp.utils.SongOptionsBottomSheet
 import com.dhananjaysaini.musicplayerapp.utils.ThemeManager
 import com.dhananjaysaini.musicplayerapp.viewmodel.MainViewModel
 
-open class AllSongsFragment : Fragment() {
+open class AllSongsFragment : Fragment(), HomeScrollable {
 
     private lateinit var binding: FragmentAllSongsBinding
     private lateinit var allSongsAdapter: AllSongsAdapter
     private val mainViewModel: MainViewModel by activityViewModels()
+    private var appBarOffset: Int = 0
 
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?,
@@ -123,9 +126,17 @@ open class AllSongsFragment : Fragment() {
             setItemViewCacheSize(20)
         }
 
+        HomeScrollHelper.attach(this, binding.appBarSongs, binding.musicRV) { offset ->
+            appBarOffset = offset
+        }
+
         allSongsAdapter.onItemClick = { list, position ->
             playSong(list, position)
         }
+    }
+
+    override fun isScrolledDown(): Boolean {
+        return ::binding.isInitialized && (appBarOffset != 0 || binding.musicRV.canScrollVertically(-1))
     }
 
     private fun observeSongs() {

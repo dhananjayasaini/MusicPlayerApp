@@ -14,15 +14,18 @@ import com.dhananjaysaini.musicplayerapp.databinding.FragmentGenreBinding
 import com.dhananjaysaini.musicplayerapp.repository.GenreRepository
 import com.dhananjaysaini.musicplayerapp.service.MusicService
 import com.dhananjaysaini.musicplayerapp.utils.GenreOptionsBottomSheet
+import com.dhananjaysaini.musicplayerapp.utils.HomeScrollHelper
+import com.dhananjaysaini.musicplayerapp.utils.HomeScrollable
 import com.dhananjaysaini.musicplayerapp.utils.LocaleHelper
 import com.dhananjaysaini.musicplayerapp.utils.ThemeManager
 import com.dhananjaysaini.musicplayerapp.viewmodel.MainViewModel
 
-class GenreFragment : Fragment(R.layout.fragment_genre) {
+class GenreFragment : Fragment(R.layout.fragment_genre), HomeScrollable {
 
     private lateinit var binding: FragmentGenreBinding
     private lateinit var genreAdapter: GenreAdapter
     private lateinit var mainViewModel: MainViewModel
+    private var appBarOffset: Int = 0
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -36,6 +39,10 @@ class GenreFragment : Fragment(R.layout.fragment_genre) {
         val recycler = view.findViewById<RecyclerView>(R.id.genreRecycler)
         recycler.layoutManager = LinearLayoutManager(requireContext())
         recycler.adapter = genreAdapter
+
+        HomeScrollHelper.attach(this, binding.appBarGenres, recycler) { offset ->
+            appBarOffset = offset
+        }
 
         genreAdapter.onItemClick = { genre ->
             startActivity(
@@ -64,6 +71,10 @@ class GenreFragment : Fragment(R.layout.fragment_genre) {
             genreAdapter.updateList(genres)
             binding.totalGenres.text = LocaleHelper.getGenreCountString(requireContext(), genres.size)
         }
+    }
+
+    override fun isScrolledDown(): Boolean {
+        return ::binding.isInitialized && (appBarOffset != 0 || binding.genreRecycler.canScrollVertically(-1))
     }
 
     override fun onResume() {

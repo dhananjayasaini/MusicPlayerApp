@@ -16,6 +16,8 @@ import com.dhananjaysaini.musicplayerapp.model.CategoryType
 import com.dhananjaysaini.musicplayerapp.model.SongFolder
 import com.dhananjaysaini.musicplayerapp.service.MusicService
 import com.dhananjaysaini.musicplayerapp.utils.HiddenSongManager
+import com.dhananjaysaini.musicplayerapp.utils.HomeScrollHelper
+import com.dhananjaysaini.musicplayerapp.utils.HomeScrollable
 import com.dhananjaysaini.musicplayerapp.utils.LocaleHelper
 import com.dhananjaysaini.musicplayerapp.utils.PlaylistFolderOptionsBottomSheet
 import com.dhananjaysaini.musicplayerapp.utils.SelectCategoryBottomSheet
@@ -25,13 +27,14 @@ import com.dhananjaysaini.musicplayerapp.viewmodel.FolderViewModel
 import com.dhananjaysaini.musicplayerapp.viewmodel.MainViewModel
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
-class FolderFragment : Fragment(R.layout.fragment_folder) {
+class FolderFragment : Fragment(R.layout.fragment_folder), HomeScrollable {
 
     private lateinit var binding: FragmentFolderBinding
     private lateinit var folderAdapter: FolderAdapter
     private lateinit var folderViewModel: FolderViewModel
     private lateinit var mainViewModel: MainViewModel
     private var currentFolders: List<SongFolder> = emptyList()
+    private var appBarOffset: Int = 0
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -46,6 +49,10 @@ class FolderFragment : Fragment(R.layout.fragment_folder) {
         recycler.layoutManager = LinearLayoutManager(requireContext())
         recycler.adapter = folderAdapter
 
+        HomeScrollHelper.attach(this, binding.appBarFolders, recycler) { offset ->
+            appBarOffset = offset
+        }
+
         folderViewModel.folders.observe(viewLifecycleOwner) {
             currentFolders = it
             val sorted = applyFolderSort(it)
@@ -57,6 +64,10 @@ class FolderFragment : Fragment(R.layout.fragment_folder) {
         setupActionButtons()
         openFolderSongs()
         setupFolderMenu()
+    }
+
+    override fun isScrolledDown(): Boolean {
+        return ::binding.isInitialized && (appBarOffset != 0 || binding.folderRecycler.canScrollVertically(-1))
     }
 
     private fun applyFolderSort(folders: List<SongFolder>): List<SongFolder> {

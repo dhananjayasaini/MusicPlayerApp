@@ -1,52 +1,93 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="310dp"
     android:layout_height="match_parent"
     android:layout_gravity="start"
     android:background="@drawable/bg_drawer_gradient"
-    android:orientation="vertical"
-    android:paddingTop="36dp">
+    android:clipToPadding="false"
+    android:fillViewport="true"
+    android:overScrollMode="ifContentScrolls"
+    android:paddingTop="72dp"
+    android:paddingBottom="24dp"
+    android:scrollbars="none">
 
-    <!-- Top Header: "Music Player" and Vinyl Icon -->
-    <RelativeLayout
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingStart="20dp"
-        android:paddingEnd="20dp">
+        android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/tvDrawerHeaderTitle"
-            android:layout_width="wrap_content"
+        <!-- Top Header Card: Larger App Icon, App Title & Tagline -->
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_centerVertical="true"
-            android:text="@string/app_name"
-            android:textColor="@android:color/white"
-            android:textSize="22sp"
-            android:textStyle="bold" />
+            android:layout_marginStart="16dp"
+            android:layout_marginEnd="16dp"
+            android:layout_marginBottom="40dp"
+            android:background="@drawable/bg_drawer_header_card"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="16dp"
+            android:paddingTop="14dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="14dp">
 
         <ImageView
             android:id="@+id/imgDrawerAppLogo"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:layout_alignParentEnd="true"
-            android:layout_centerVertical="true"
+            android:layout_width="58dp"
+            android:layout_height="58dp"
             android:src="@drawable/ic_app_neon_logo" />
-    </RelativeLayout>
 
-    <!-- Music Recap Card -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="14dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/tvDrawerHeaderTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:letterSpacing="0.02"
+                android:maxLines="1"
+                android:shadowColor="#66B026FF"
+                android:shadowDx="0"
+                android:shadowDy="2"
+                android:shadowRadius="8"
+                android:text="@string/app_name"
+                android:textColor="@android:color/white"
+                android:textSize="24sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:letterSpacing="0.04"
+                android:maxLines="1"
+                android:text="@string/splash_tagline"
+                android:textColor="#EDE9FE"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Music Recap Card (Hidden for later use) -->
     <RelativeLayout
         android:id="@+id/cardMusicRecap"
         android:layout_width="match_parent"
         android:layout_height="62dp"
         android:layout_marginStart="16dp"
-        android:layout_marginEnd="16dp"
         android:layout_marginTop="20dp"
+        android:layout_marginEnd="16dp"
         android:layout_marginBottom="16dp"
         android:background="@drawable/bg_recap_gradient"
         android:paddingStart="18dp"
-        android:paddingEnd="14dp">
+        android:paddingEnd="14dp"
+        android:visibility="gone">
 
         <TextView
             android:layout_width="wrap_content"
@@ -73,29 +114,20 @@
         </FrameLayout>
     </RelativeLayout>
 
-    <!-- Scrollable Menu Items -->
-    <androidx.core.widget.NestedScrollView
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:clipToPadding="false"
-        android:paddingBottom="24dp">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical">
-
-            <!-- 1. Library -->
+    <!-- 1. Library -->
             <LinearLayout
                 android:id="@+id/navItemLibrary"
                 android:layout_width="match_parent"
                 android:layout_height="52dp"
-                android:background="?attr/selectableItemBackground"
+                android:layout_marginStart="10dp"
+                android:layout_marginTop="3dp"
+                android:layout_marginEnd="10dp"
+                android:layout_marginBottom="3dp"
+                android:background="@drawable/bg_drawer_item_ripple"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="20dp"
-                android:paddingEnd="20dp">
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp">
 
                 <ImageView
                     android:layout_width="24dp"
@@ -105,7 +137,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="20dp"
+                    android:layout_marginStart="18dp"
                     android:text="@string/drawer_library"
                     android:textColor="@android:color/white"
                     android:textSize="16sp" />
@@ -116,11 +148,15 @@
                 android:id="@+id/navItemSettings"
                 android:layout_width="match_parent"
                 android:layout_height="52dp"
-                android:background="?attr/selectableItemBackground"
+                android:layout_marginStart="10dp"
+                android:layout_marginTop="3dp"
+                android:layout_marginEnd="10dp"
+                android:layout_marginBottom="3dp"
+                android:background="@drawable/bg_drawer_item_ripple"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="20dp"
-                android:paddingEnd="20dp">
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp">
 
                 <ImageView
                     android:layout_width="24dp"
@@ -130,7 +166,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="20dp"
+                    android:layout_marginStart="18dp"
                     android:text="@string/drawer_settings"
                     android:textColor="@android:color/white"
                     android:textSize="16sp" />
@@ -140,20 +176,26 @@
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:layout_marginTop="8dp"
-                android:layout_marginBottom="8dp"
-                android:background="#241744" />
+                android:layout_marginStart="20dp"
+                android:layout_marginTop="14dp"
+                android:layout_marginEnd="20dp"
+                android:layout_marginBottom="14dp"
+                android:background="#33A78BFA" />
 
             <!-- 3. Equalizer -->
             <LinearLayout
                 android:id="@+id/navItemEqualizer"
                 android:layout_width="match_parent"
                 android:layout_height="52dp"
-                android:background="?attr/selectableItemBackground"
+                android:layout_marginStart="10dp"
+                android:layout_marginTop="3dp"
+                android:layout_marginEnd="10dp"
+                android:layout_marginBottom="3dp"
+                android:background="@drawable/bg_drawer_item_ripple"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="20dp"
-                android:paddingEnd="20dp">
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp">
 
                 <ImageView
                     android:layout_width="24dp"
@@ -163,7 +205,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="20dp"
+                    android:layout_marginStart="18dp"
                     android:text="@string/drawer_equalizer"
                     android:textColor="@android:color/white"
                     android:textSize="16sp" />
@@ -174,11 +216,15 @@
                 android:id="@+id/navItemSleepTimer"
                 android:layout_width="match_parent"
                 android:layout_height="52dp"
-                android:background="?attr/selectableItemBackground"
+                android:layout_marginStart="10dp"
+                android:layout_marginTop="3dp"
+                android:layout_marginEnd="10dp"
+                android:layout_marginBottom="3dp"
+                android:background="@drawable/bg_drawer_item_ripple"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="20dp"
-                android:paddingEnd="20dp">
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp">
 
                 <ImageView
                     android:layout_width="24dp"
@@ -188,22 +234,26 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="20dp"
+                    android:layout_marginStart="18dp"
                     android:text="@string/drawer_sleep_timer"
                     android:textColor="@android:color/white"
                     android:textSize="16sp" />
             </LinearLayout>
 
-            <!-- 5. Skin theme -->
+            <!-- 5. Theme -->
             <LinearLayout
                 android:id="@+id/navItemSkinTheme"
                 android:layout_width="match_parent"
                 android:layout_height="52dp"
-                android:background="?attr/selectableItemBackground"
+                android:layout_marginStart="10dp"
+                android:layout_marginTop="3dp"
+                android:layout_marginEnd="10dp"
+                android:layout_marginBottom="3dp"
+                android:background="@drawable/bg_drawer_item_ripple"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="20dp"
-                android:paddingEnd="20dp">
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp">
 
                 <ImageView
                     android:layout_width="24dp"
@@ -213,7 +263,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="20dp"
+                    android:layout_marginStart="18dp"
                     android:text="@string/drawer_theme"
                     android:textColor="@android:color/white"
                     android:textSize="16sp" />
@@ -224,11 +274,15 @@
                 android:id="@+id/navItemWidgets"
                 android:layout_width="match_parent"
                 android:layout_height="52dp"
-                android:background="?attr/selectableItemBackground"
+                android:layout_marginStart="10dp"
+                android:layout_marginTop="3dp"
+                android:layout_marginEnd="10dp"
+                android:layout_marginBottom="3dp"
+                android:background="@drawable/bg_drawer_item_ripple"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="20dp"
-                android:paddingEnd="20dp">
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp">
 
                 <ImageView
                     android:layout_width="24dp"
@@ -238,7 +292,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="20dp"
+                    android:layout_marginStart="18dp"
                     android:text="@string/drawer_widgets"
                     android:textColor="@android:color/white"
                     android:textSize="16sp" />
@@ -248,20 +302,27 @@
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:layout_marginTop="8dp"
-                android:layout_marginBottom="8dp"
-                android:background="#241744" />
+                android:layout_marginStart="20dp"
+                android:layout_marginTop="14dp"
+                android:layout_marginEnd="20dp"
+                android:layout_marginBottom="14dp"
+                android:background="#33A78BFA" />
 
-            <!-- 7. Remove ads -->
+            <!-- 7. Remove ads (Hidden for later use) -->
             <LinearLayout
                 android:id="@+id/navItemRemoveAds"
                 android:layout_width="match_parent"
                 android:layout_height="52dp"
-                android:background="?attr/selectableItemBackground"
+                android:layout_marginStart="10dp"
+                android:layout_marginTop="3dp"
+                android:layout_marginEnd="10dp"
+                android:layout_marginBottom="3dp"
+                android:background="@drawable/bg_drawer_item_ripple"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="20dp"
-                android:paddingEnd="20dp">
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:visibility="gone">
 
                 <ImageView
                     android:layout_width="24dp"
@@ -271,7 +332,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="20dp"
+                    android:layout_marginStart="18dp"
                     android:text="@string/drawer_remove_ads"
                     android:textColor="@android:color/white"
                     android:textSize="16sp" />
@@ -282,11 +343,15 @@
                 android:id="@+id/navItemVolumeBooster"
                 android:layout_width="match_parent"
                 android:layout_height="52dp"
-                android:background="?attr/selectableItemBackground"
+                android:layout_marginStart="10dp"
+                android:layout_marginTop="3dp"
+                android:layout_marginEnd="10dp"
+                android:layout_marginBottom="3dp"
+                android:background="@drawable/bg_drawer_item_ripple"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="20dp"
-                android:paddingEnd="20dp">
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp">
 
                 <ImageView
                     android:layout_width="24dp"
@@ -296,7 +361,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="20dp"
+                    android:layout_marginStart="18dp"
                     android:text="@string/drawer_volume_booster"
                     android:textColor="@android:color/white"
                     android:textSize="16sp" />
@@ -309,7 +374,8 @@
                     android:text="AD"
                     android:textColor="#A594C5"
                     android:textSize="10sp"
-                    android:textStyle="bold" />
+                    android:textStyle="bold"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <!-- 9. Voice recorder [AD] -->
@@ -317,11 +383,15 @@
                 android:id="@+id/navItemVoiceRecorder"
                 android:layout_width="match_parent"
                 android:layout_height="52dp"
-                android:background="?attr/selectableItemBackground"
+                android:layout_marginStart="10dp"
+                android:layout_marginTop="3dp"
+                android:layout_marginEnd="10dp"
+                android:layout_marginBottom="3dp"
+                android:background="@drawable/bg_drawer_item_ripple"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="20dp"
-                android:paddingEnd="20dp">
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp">
 
                 <ImageView
                     android:layout_width="24dp"
@@ -331,7 +401,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="20dp"
+                    android:layout_marginStart="18dp"
                     android:text="@string/drawer_voice_recorder"
                     android:textColor="@android:color/white"
                     android:textSize="16sp" />
@@ -344,7 +414,8 @@
                     android:text="AD"
                     android:textColor="#A594C5"
                     android:textSize="10sp"
-                    android:textStyle="bold" />
+                    android:textStyle="bold"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <!-- 10. Free ringtones [AD] -->
@@ -352,11 +423,15 @@
                 android:id="@+id/navItemFreeRingtones"
                 android:layout_width="match_parent"
                 android:layout_height="52dp"
-                android:background="?attr/selectableItemBackground"
+                android:layout_marginStart="10dp"
+                android:layout_marginTop="3dp"
+                android:layout_marginEnd="10dp"
+                android:layout_marginBottom="3dp"
+                android:background="@drawable/bg_drawer_item_ripple"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="20dp"
-                android:paddingEnd="20dp">
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp">
 
                 <ImageView
                     android:layout_width="24dp"
@@ -366,7 +441,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="20dp"
+                    android:layout_marginStart="18dp"
                     android:text="@string/drawer_free_ringtones"
                     android:textColor="@android:color/white"
                     android:textSize="16sp" />
@@ -379,10 +454,9 @@
                     android:text="AD"
                     android:textColor="#A594C5"
                     android:textSize="10sp"
-                    android:textStyle="bold" />
+                    android:textStyle="bold"
+                    android:visibility="gone" />
             </LinearLayout>
 
-        </LinearLayout>
-    </androidx.core.widget.NestedScrollView>
-
-</LinearLayout>
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>

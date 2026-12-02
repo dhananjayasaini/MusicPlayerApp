@@ -15,8 +15,11 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.viewpager2.adapter.FragmentStateAdapter
 import com.dhananjaysaini.musicplayerapp.R
+import com.dhananjaysaini.musicplayerapp.activities.MainActivity
 import com.dhananjaysaini.musicplayerapp.databinding.FragmentHomeBinding
+import com.dhananjaysaini.musicplayerapp.utils.HomeScrollable
 import com.dhananjaysaini.musicplayerapp.utils.ThemeManager
+import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.tabs.TabLayout
 import com.google.android.material.tabs.TabLayoutMediator
 
@@ -84,7 +87,23 @@ class HomeFragment : Fragment() {
             refreshThemeTabs()
         }
 
+        binding.homeViewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+            override fun onPageSelected(position: Int) {
+                (activity as? MainActivity)?.setHomeToolbarCollapsed(isTabScrolledDown(position))
+            }
+        })
+
         registerThemeReceiver()
+    }
+
+    fun isCurrentTabScrolledDown(): Boolean {
+        if (_binding == null) return false
+        return isTabScrolledDown(binding.homeViewPager.currentItem)
+    }
+
+    private fun isTabScrolledDown(position: Int): Boolean {
+        val child = childFragmentManager.findFragmentByTag("f$position")
+        return (child as? HomeScrollable)?.isScrolledDown() == true
     }
 
     private val themeReceiver = object : BroadcastReceiver() {

@@ -75,6 +75,10 @@ class MainActivity : AppCompatActivity() {
     private val mainViewModel: MainViewModel by viewModels()
 
     private var topInset: Int = 0
+    private var defaultToolbarHeight: Int = 0
+    private var isHomeToolbarCollapsed: Boolean = false
+    private var toolbarAnimator: android.animation.ValueAnimator? = null
+    private var ignoreScrollUntilMs: Long = 0L
     private var pendingPlayList: ArrayList<Music>? = null
     private var pendingPlayPosition: Int = 0
     private var pendingOpenPlayer: Boolean = true
@@ -164,6 +168,12 @@ class MainActivity : AppCompatActivity() {
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
             topInset = systemBars.top
+            val drawerExtraTop = (36 * resources.displayMetrics.density).toInt()
+            val drawerExtraBottom = (24 * resources.displayMetrics.density).toInt()
+            binding.customDrawer.root.updatePadding(
+                top = topInset + drawerExtraTop,
+                bottom = systemBars.bottom + drawerExtraBottom
+            )
             binding.appBarLayout.updatePadding(top = topInset)
             binding.bottomNavigation.updatePadding(bottom = systemBars.bottom)
             updateTopBarForTab(binding.bottomNavigation.selectedItemId == R.id.nav_settings)
@@ -173,6 +183,11 @@ class MainActivity : AppCompatActivity() {
         toolbar = binding.toolbar
         setSupportActionBar(toolbar)
         supportActionBar?.setDisplayShowTitleEnabled(false)
+        toolbar.post {
+            if (toolbar.height > 0 && !isHomeToolbarCollapsed) {
+                defaultToolbarHeight = toolbar.height
+            }
+        }
         ThemeManager.applyThemeToActivity(this)
 
         FavouriteManager.init(applicationContext)
@@ -234,14 +249,19 @@ class MainActivity : AppCompatActivity() {
                 R.id.nav_home -> {
                     updateTopBarForTab(false)
                     binding.viewPager.setCurrentItem(0, false)
+                    val homeFrag = supportFragmentManager.findFragmentByTag("f0")
+                            as? com.dhananjaysaini.musicplayerapp.fragments.HomeFragment
+                    setHomeToolbarCollapsed(homeFrag?.isCurrentTabScrolledDown() == true, animate = false)
                     true
                 }
                 R.id.nav_favourite -> {
+                    setHomeToolbarCollapsed(false, animate = false)
                     updateTopBarForTab(false)
                     binding.viewPager.setCurrentItem(1, false)
                     true
                 }
                 R.id.nav_recorder -> {
+                    setHomeToolbarCollapsed(false, animate = false)
                     updateTopBarForTab(false)
                     binding.viewPager.setCurrentItem(2, false)
                     true
@@ -260,6 +280,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateTopBarForTab(isSettings: Boolean) {
         if (isSettings) {
+            setHomeToolbarCollapsed(false, animate = false)
             binding.appBarLayout.visibility = View.GONE
             binding.viewPager.updatePadding(top = topInset)
             binding.drawerBtn.setDrawerLockMode(androidx.drawerlayout.widget.DrawerLayout.LOCK_MODE_LOCKED_CLOSED)
@@ -267,6 +288,81 @@ class MainActivity : AppCompatActivity() {
             binding.appBarLayout.visibility = View.VISIBLE
             binding.viewPager.updatePadding(top = 0)
             binding.drawerBtn.setDrawerLockMode(androidx.drawerlayout.widget.DrawerLayout.LOCK_MODE_UNLOCKED)
+        }
+    }
+
+    private fun getActionBarHeight(): Int {
+        if (defaultToolbarHeight > 0) return defaultToolbarHeight
+        val tv = android.util.TypedValue()
+        defaultToolbarHeight = if (theme.resolveAttribute(androidx.appcompat.R.attr.actionBarSize, tv, true)) {
+            android.util.TypedValue.complexToDimensionPixelSize(tv.data, resources.displayMetrics)
+        } else {
+            (56 * resources.displayMetrics.density).toInt()
+        }
+        return defaultToolbarHeight
+    }
+
+    fun isToolbarAnimating(): Boolean {
+        return toolbarAnimator?.isRunning == true ||
+                android.os.SystemClock.uptimeMillis() < ignoreScrollUntilMs
+    }
+
+    fun setHomeToolbarCollapsed(collapsed: Boolean, animate: Boolean = true) {
+        if (!::binding.isInitialized) return
+        if (collapsed && binding.bottomNavigation.selectedItemId != R.id.nav_home) return
+        if (isHomeToolbarCollapsed == collapsed) return
+
+        val fullHeight = getActionBarHeight().coerceAtLeast(1)
+        isHomeToolbarCollapsed = collapsed
+        toolbarAnimator?.cancel()
+
+        val targetHeight = if (collapsed) 0 else fullHeight
+        if (!animate) {
+            val lp = binding.toolbar.layoutParams
+            lp.height = targetHeight
+            binding.toolbar.layoutParams = lp
+            binding.toolbar.alpha = if (collapsed) 0f else 1f
+            binding.toolbar.visibility = if (collapsed) View.GONE else View.VISIBLE
+            return
+        }
+
+        ignoreScrollUntilMs = android.os.SystemClock.uptimeMillis() + 230L
+        val startHeight = if (binding.toolbar.visibility == View.VISIBLE && binding.toolbar.height > 0) {
+            binding.toolbar.height
+        } else if (collapsed) {
+            fullHeight
+        } else {
+            0
+        }
+
+        if (!collapsed) {
+            val lp = binding.toolbar.layoutParams
+            lp.height = startHeight
+            binding.toolbar.layoutParams = lp
+            binding.toolbar.alpha = 0f
+            binding.toolbar.visibility = View.VISIBLE
+        }
+
+        toolbarAnimator = android.animation.ValueAnimator.ofInt(startHeight, targetHeight).apply {
+            duration = 180L
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener { anim ->
+                val h = anim.animatedValue as Int
+                val lp = binding.toolbar.layoutParams
+                if (lp.height != h) {
+                    lp.height = h
+                    binding.toolbar.layoutParams = lp
+                }
+                binding.toolbar.alpha = (h.toFloat() / fullHeight.toFloat()).coerceIn(0f, 1f)
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (isHomeToolbarCollapsed) {
+                        binding.toolbar.visibility = View.GONE
+                    }
+                }
+            })
+            start()
         }
     }
 

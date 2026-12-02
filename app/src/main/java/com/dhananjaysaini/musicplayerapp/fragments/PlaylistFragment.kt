@@ -20,6 +20,8 @@ import com.dhananjaysaini.musicplayerapp.model.PlaylistEntity
 import com.dhananjaysaini.musicplayerapp.model.PlaylistItemData
 import com.dhananjaysaini.musicplayerapp.service.MusicService
 import com.dhananjaysaini.musicplayerapp.utils.CreatePlaylistDialog
+import com.dhananjaysaini.musicplayerapp.utils.HomeScrollHelper
+import com.dhananjaysaini.musicplayerapp.utils.HomeScrollable
 import com.dhananjaysaini.musicplayerapp.utils.LocaleHelper
 import com.dhananjaysaini.musicplayerapp.utils.PlaylistFolderOptionsBottomSheet
 import com.dhananjaysaini.musicplayerapp.utils.SelectPlaylistsBottomSheet
@@ -29,7 +31,7 @@ import com.dhananjaysaini.musicplayerapp.viewmodel.PlaylistViewModel
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.launch
 
-class PlaylistFragment : Fragment(R.layout.fragment_playlist) {
+class PlaylistFragment : Fragment(R.layout.fragment_playlist), HomeScrollable {
 
     private lateinit var binding: FragmentPlaylistBinding
     private lateinit var playlistAdapter: PlaylistAdapter
@@ -55,6 +57,8 @@ class PlaylistFragment : Fragment(R.layout.fragment_playlist) {
 
         binding.playlistRecycler.layoutManager = LinearLayoutManager(requireContext())
         binding.playlistRecycler.adapter = playlistAdapter
+
+        HomeScrollHelper.attach(this, binding.playlistScrollView)
 
         // Total count & created playlists
         playlistViewModel.playlists.observe(viewLifecycleOwner) {
@@ -368,5 +372,9 @@ class PlaylistFragment : Fragment(R.layout.fragment_playlist) {
                 )
             }
         }
+    }
+
+    override fun isScrolledDown(): Boolean {
+        return ::binding.isInitialized && binding.playlistScrollView.scrollY > 0
     }
 }

@@ -96,7 +96,8 @@ open class PlayerActivity : AppCompatActivity() {
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
             binding.topLayerPA.updatePadding(top = systemBars.top)
-            binding.playerControls.updatePadding(bottom = systemBars.bottom)
+            val extraBottomMargin = (32 * resources.displayMetrics.density).toInt()
+            binding.playerControls.updatePadding(bottom = systemBars.bottom + extraBottomMargin)
             insets
         }
 

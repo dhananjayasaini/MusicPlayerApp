@@ -41,6 +41,8 @@ import com.dhananjaysaini.musicplayerapp.service.MusicService
 import com.dhananjaysaini.musicplayerapp.utils.AlbumCoverManager
 import com.dhananjaysaini.musicplayerapp.utils.BackgroundPlaybackPermissionHelper
 import com.dhananjaysaini.musicplayerapp.utils.CreatePlaylistDialog
+import com.dhananjaysaini.musicplayerapp.utils.HomeScrollHelper
+import com.dhananjaysaini.musicplayerapp.utils.HomeScrollable
 import com.dhananjaysaini.musicplayerapp.utils.PlaylistFolderOptionsBottomSheet
 import com.dhananjaysaini.musicplayerapp.utils.ThemeManager
 import com.dhananjaysaini.musicplayerapp.viewmodel.FavouriteViewModel
@@ -53,7 +55,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-class ForYouFragment : Fragment(R.layout.fragment_for_you) {
+class ForYouFragment : Fragment(R.layout.fragment_for_you), HomeScrollable {
 
     private var _binding: FragmentForYouBinding? = null
     private val binding get() = _binding!!
@@ -87,6 +89,11 @@ class ForYouFragment : Fragment(R.layout.fragment_for_you) {
         setupRecyclerViews()
         setupClickListeners()
         observeData()
+        HomeScrollHelper.attach(this, binding.scrollForYou)
+    }
+
+    override fun isScrolledDown(): Boolean {
+        return _binding != null && binding.scrollForYou.scrollY > 0
     }
 
     private fun setupRecyclerViews() {
